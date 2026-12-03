@@ -23,7 +23,7 @@ function CatalogLoadingFallback() {
       <div className="hidden h-96 rounded-lg border border-border bg-white shadow-sm lg:block" />
       <div className="min-w-0 space-y-5">
         <div className="h-24 rounded-lg border border-border bg-white shadow-sm" />
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 min-[72rem]:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
             <div key={index} className="h-80 rounded-lg border border-border bg-white shadow-sm" />
           ))}

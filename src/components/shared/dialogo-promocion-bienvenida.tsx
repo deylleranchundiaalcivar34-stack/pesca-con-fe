@@ -4,20 +4,23 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { Check, Sparkles, X } from "lucide-react";
-import { WELCOME_PROMOTION } from "@/lib/promocion-bienvenida";
+import { formatPromotionEnd, promotionPercentage, WELCOME_EVENT, type PromotionEvent } from "@/lib/promociones";
+import { formatCurrency } from "@/lib/utilidades";
 
-const PROMOTION_IMAGE_SRC = "/images/promociones/pescador-bienvenida.webp";
 const PROMOTION_IMAGE_SIZES = "(max-width: 767px) calc(100vw - 1.5rem), 40vw";
 
 interface WelcomePromotionDialogProps {
+  event: PromotionEvent;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
 export default function WelcomePromotionDialog({
+  event,
   open,
   onOpenChange,
 }: WelcomePromotionDialogProps) {
+  const isWelcome = event.code === WELCOME_EVENT.code;
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -33,11 +36,11 @@ export default function WelcomePromotionDialog({
             <X className="size-5" aria-hidden="true" />
           </DialogPrimitive.Close>
 
-          <div className="grid md:grid-cols-[1.12fr_0.88fr]">
-            <div className="relative h-40 overflow-hidden md:order-2 md:h-auto md:min-h-[570px]">
+          <div className={event.imageUrl ? "grid md:grid-cols-[1.12fr_0.88fr]" : "mx-auto max-w-2xl"}>
+            {event.imageUrl ? <div className="relative h-40 overflow-hidden md:order-2 md:h-auto md:min-h-[570px]">
               <Image
-                src={PROMOTION_IMAGE_SRC}
-                alt="Pescador de Pesca Con Fe con una captura deportiva"
+                src={event.imageUrl}
+                alt={isWelcome ? "Pescador de Pesca Con Fe con una captura deportiva" : `Imagen de ${event.name}`}
                 fill
                 loading="eager"
                 fetchPriority="high"
@@ -49,7 +52,7 @@ export default function WelcomePromotionDialog({
               <div className="absolute bottom-3 left-4 rounded-full bg-[#0b0a08]/85 px-3 py-1.5 text-xs font-black uppercase tracking-[0.16em] text-gold-light ring-1 ring-inset ring-gold/55 md:bottom-6 md:left-auto md:right-6">
                 Fe, pasión y naturaleza
               </div>
-            </div>
+            </div> : null}
 
             <div className="relative bg-[radial-gradient(circle_at_top_left,rgb(236_197_80_/_0.14),transparent_58%)] p-4 sm:p-6 md:p-8">
               <div className="relative">
@@ -75,12 +78,12 @@ export default function WelcomePromotionDialog({
                 </div>
 
                 <DialogPrimitive.Title className="mt-3 text-2xl font-black leading-tight text-white sm:text-3xl md:mt-5 md:text-4xl">
-                  ¡Bienvenido a Pesca Con Fe!
+                  {isWelcome ? "¡Bienvenido a Pesca Con Fe!" : event.name}
                 </DialogPrimitive.Title>
 
                 <div className="mt-3 flex items-end gap-3 rounded-2xl bg-[linear-gradient(135deg,rgb(236_197_80_/_0.12),rgb(255_255_255_/_0.025))] px-3 py-3 ring-1 ring-inset ring-gold/20 md:mt-4 md:px-4 md:py-4">
                   <span className="bg-gradient-to-b from-[#f8dc7b] to-[#d79a16] bg-clip-text text-6xl font-black leading-none text-transparent sm:text-7xl">
-                    10%
+                    {promotionPercentage(event)}%
                   </span>
                   <span className="pb-1 text-lg font-black uppercase leading-[1.05] text-white sm:text-2xl">
                     de
@@ -90,31 +93,33 @@ export default function WelcomePromotionDialog({
                 </div>
 
                 <DialogPrimitive.Description className="mt-3 text-sm leading-5 text-white/78 sm:leading-6 md:mt-4 md:text-base">
-                  Crea tu cuenta y recibe automáticamente un beneficio exclusivo en tu primera compra elegible.
+                  {event.firstPurchaseOnly
+                    ? "Recibe este descuento automáticamente en tu primera compra elegible."
+                    : "El descuento se aplica automáticamente al generar un pedido elegible."}
                 </DialogPrimitive.Description>
 
                 <div className="mt-3 grid gap-2 rounded-2xl bg-white/[0.055] p-3 text-xs text-white/85 ring-1 ring-inset ring-gold/15 sm:grid-cols-3 sm:gap-3 md:mt-5 md:text-sm">
                   <p className="flex items-start gap-2">
                     <Check className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden="true" />
-                    Compra mínima de $50
+                    {event.minimumSubtotal > 0 ? `Compra mínima de ${formatCurrency(event.minimumSubtotal)}` : "Cualquier importe de productos"}
                   </p>
+                  {event.maximumDiscount !== null ? <p className="flex items-start gap-2">
+                    <Check className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden="true" />
+                    Descuento máximo {formatCurrency(event.maximumDiscount)}
+                  </p> : null}
                   <p className="flex items-start gap-2">
                     <Check className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden="true" />
-                    Descuento máximo $10
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <Check className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden="true" />
-                    Una vez por cliente
+                    {event.firstPurchaseOnly ? "Una vez por cliente" : "En cada compra elegible"}
                   </p>
                 </div>
 
                 <div className="mt-4 flex flex-col gap-2 sm:flex-row md:mt-5">
                   <DialogPrimitive.Close asChild>
                     <Link
-                      href="/login?mode=register"
+                      href={isWelcome ? "/login?mode=register" : "/productos"}
                       className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-gold px-4 py-2.5 text-center text-sm font-black text-black transition hover:bg-gold-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:min-h-12 sm:text-base"
                     >
-                      Quiero mi beneficio
+                      {isWelcome ? "Quiero mi beneficio" : "Ver productos"}
                     </Link>
                   </DialogPrimitive.Close>
                   <DialogPrimitive.Close className="min-h-11 rounded-xl border border-white/25 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-white/50 hover:bg-white/10 sm:min-h-12">
@@ -126,13 +131,12 @@ export default function WelcomePromotionDialog({
                   No acumulable con otras promociones. Aplica solo a productos; no incluye envío ni recargos de pago.
                 </p>
                 <p className="mt-1.5 text-center text-[10px] leading-4 text-white/65 sm:text-xs sm:leading-5">
-                  Vigente hasta el {WELCOME_PROMOTION.endDateLabel} ·{" "}
-                  <Link
+                  Vigente hasta el {formatPromotionEnd(event)}{isWelcome ? <> ·{" "}<Link
                     href="/preguntas-frecuentes#promocion-bienvenida"
                     className="font-semibold text-gold-light underline decoration-gold/70 underline-offset-2 transition hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
                   >
                     Ver términos de la promoción
-                  </Link>
+                  </Link></> : null}
                 </p>
               </div>
             </div>

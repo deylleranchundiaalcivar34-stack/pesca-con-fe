@@ -45,9 +45,10 @@ import {
 import { formatCurrency } from "@/lib/utilidades";
 import { getEffectivePrice, hasActiveOffer } from "@/lib/precios-producto";
 import {
-  calculateWelcomePromotion,
+  calculateEventPromotion,
   type WelcomePromotionStatus,
 } from "@/lib/promocion-bienvenida";
+import type { PromotionEvent } from "@/lib/promociones";
 import {
   getProductBaseOptionName,
   isCurricanProduct,
@@ -147,13 +148,13 @@ const deliveryOptions: Array<{
 export function CheckoutForm({
   customerDefaults = {},
   checkoutAddresses,
-  welcomePromotionStatus,
+  promotion,
   bankAccounts,
   businessConfig,
 }: {
   customerDefaults?: CheckoutCustomerDefaults;
   checkoutAddresses: CustomerAddress[];
-  welcomePromotionStatus: WelcomePromotionStatus;
+  promotion: { event: PromotionEvent | null; status: WelcomePromotionStatus };
   bankAccounts: BankAccount[];
   businessConfig: BusinessConfig;
 }) {
@@ -226,13 +227,14 @@ export function CheckoutForm({
   const hasCartOffer = visibleItems.some((item) =>
     hasActiveOffer(item.variant ?? item.product),
   );
-  const welcomePromotion = calculateWelcomePromotion({
+  const promotionDiscount = calculateEventPromotion({
     subtotal: displaySubtotal,
-    available: welcomePromotionStatus === "disponible",
+    available: promotion.status === "disponible",
     hasExistingOffer: hasCartOffer,
+    event: promotion.event,
   });
   const displayTotal =
-    displaySubtotal - welcomePromotion.discount + displayShipping + displayPayPhoneFee;
+    displaySubtotal - promotionDiscount.discount + displayShipping + displayPayPhoneFee;
   const cityOptions = useMemo(() => {
     const cities = [
       ...(ECUADOR_UBICACIONES[selectedProvince as keyof typeof ECUADOR_UBICACIONES] ?? []),
@@ -333,6 +335,7 @@ export function CheckoutForm({
     try {
       createdOrder = await createCheckoutOrder({
         idempotencyKey,
+        promotionQuote: { code: promotionDiscount.applies ? promotion.event?.code ?? null : null, discount: promotionDiscount.discount },
         customer: values,
         items: checkoutItems,
         deliveryType: values.deliveryType,
@@ -364,6 +367,7 @@ export function CheckoutForm({
     if (!createdOrder.ok || !createdOrder.code) {
       setCheckoutAttemptId(crypto.randomUUID());
       toast.error(createdOrder.message);
+      if ("promotionChanged" in createdOrder && createdOrder.promotionChanged) router.refresh();
       return;
     }
 
@@ -883,10 +887,10 @@ export function CheckoutForm({
                 <span>Subtotal</span>
                 <span>{formatCurrency(displaySubtotal)}</span>
               </div>
-              {welcomePromotion.applies ? (
+              {promotionDiscount.applies ? (
                 <div className="flex justify-between font-semibold text-emerald-700">
-                  <span>Bienvenida 10%</span>
-                  <span>-{formatCurrency(welcomePromotion.discount)}</span>
+                  <span>{promotion.event?.name}</span>
+                  <span>-{formatCurrency(promotionDiscount.discount)}</span>
                 </div>
               ) : null}
               <div className="flex justify-between">
@@ -904,19 +908,19 @@ export function CheckoutForm({
                 <span>{formatCurrency(displayTotal)}</span>
               </div>
             </div>
-            {welcomePromotionStatus === "disponible" ? (
+            {promotion.event && promotion.status === "disponible" && displaySubtotal > 0 ? (
               <div className="mt-4 rounded-lg border border-gold/60 bg-gold/10 p-3 text-xs leading-5 text-dark-blue">
-                {welcomePromotion.reason === "aplicada" ? (
-                  <p><strong>¡Beneficio aplicado!</strong> Ahorras {formatCurrency(welcomePromotion.discount)} en tu primera compra.</p>
-                ) : welcomePromotion.reason === "subtotal_insuficiente" ? (
-                  <p>Agrega {formatCurrency(welcomePromotion.amountUntilEligible)} en productos para activar tu 10% de bienvenida.</p>
-                ) : (
-                  <p>Tu carrito ya contiene precios de oferta. El beneficio de bienvenida no se acumula con otras promociones.</p>
-                )}
+                {promotionDiscount.applies ? (
+                  <p><strong>{promotion.event.name}.</strong> Ahorras {formatCurrency(promotionDiscount.discount)}.</p>
+                ) : promotionDiscount.reason === "subtotal_insuficiente" ? (
+                  <p>Agrega {formatCurrency(promotionDiscount.amountUntilEligible)} en productos para aplicar {promotion.event.name}.</p>
+                ) : promotionDiscount.reason === "oferta_existente" ? (
+                  <p>El carrito contiene precios de oferta. La promoción no se acumula con ellos.</p>
+                ) : null}
               </div>
-            ) : welcomePromotionStatus === "reservada" ? (
+            ) : promotion.status === "reservada" ? (
               <p className="mt-4 rounded-lg border border-border bg-secondary p-3 text-xs leading-5 text-muted-foreground">
-                Tu beneficio de bienvenida está reservado en otro pedido pendiente.
+                El descuento está reservado en otro pedido pendiente.
               </p>
             ) : null}
             <Button

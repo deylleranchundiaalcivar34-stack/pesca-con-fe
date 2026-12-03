@@ -1,38 +1,26 @@
 import type { Metadata } from "next";
 import { revokeAdminInvitation } from "./acciones";
+import { AccountActivityButton } from "./actividad-cuenta";
 import { CreateAdminInvitationForm } from "./formulario-invitacion";
 import { RetireAdminAccessButton } from "./retirar-acceso";
+import { AdminPagination } from "@/components/admin/paginador-admin";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { hasAdminPermission } from "@/lib/admin-permissions";
-import { ORDER_STATUS_LABELS } from "@/lib/constantes";
+import { adminNameCollator, paginateAdminRows, readAdminPage } from "@/lib/paginacion-admin";
 import { requireAdmin } from "@/lib/supabase/admin-auth";
+import { readAdminTeam, readPendingAdminInvitations } from "@/lib/supabase/actividad-admin";
 
 export const metadata: Metadata = { title: "Accesos y actividad" };
 
-type Invitation = {
-  id: string;
-  correo: string;
-  estado: "pendiente" | "utilizada" | "revocada" | "vencida";
-  creada_en: string;
-  vence_en: string;
+type AccessQuery = {
+  resultado?: string;
+  equipo?: string;
+  invitaciones?: string;
 };
 
-type Activity = {
-  id: number;
-  fecha: string;
-  administrador: string;
-  evento: string;
-  recurso: string;
-  referencia: string;
-  cambios: string[];
-  estado: string | null;
-  pago_confirmado: boolean;
-};
+type AccessList = "equipo" | "invitaciones";
 
-type TeamMember = { id: string; nombre_completo: string; rol: "dueno" | "admin"; activo: boolean };
-
-const invitationStates = { pendiente: "Pendiente", utilizada: "Utilizada", revocada: "Cancelada", vencida: "Vencida" };
 const results: Record<string, string> = {
   revocada: "Invitación cancelada. Su código ya no puede utilizarse.",
   acceso_retirado: "Acceso administrativo retirado. La cuenta continúa disponible como cliente.",
@@ -40,42 +28,31 @@ const results: Record<string, string> = {
   error: "No pudimos cancelar la invitación. Puede haber sido utilizada o cancelada antes. Actualiza la página y revisa su estado.",
 };
 
-const eventLabels: Record<string, string> = {
-  "insert.productos": "Creó un producto",
-  "update.productos": "Editó un producto",
-  "delete.productos": "Eliminó un producto",
-  "update.pedidos": "Actualizó un pedido",
-  "invitacion_admin.creada": "Creó una invitación administrativa",
-  "invitacion_admin.utilizada": "Activó su acceso administrativo",
-  "invitacion_admin.revocada": "Canceló una invitación administrativa",
-  "acceso_admin.retirado": "Retiró un acceso administrativo",
-};
-
-const fieldLabels: Record<string, string> = {
-  nombre: "nombre", sku: "SKU", precio: "precio", precio_oferta: "oferta", stock: "existencias",
-  descripcion: "descripción", caracteristicas: "características", marca_id: "marca",
-  catalogo_nodo_id: "clasificación", activo: "visibilidad", destacado: "destacado",
-  youtube_video_id: "video", nombre_opcion_base: "nombre de la opción base",
-};
-
-const orderStates: Record<string, string> = ORDER_STATUS_LABELS;
-
 const dateFormatter = new Intl.DateTimeFormat("es-EC", {
   dateStyle: "medium", timeStyle: "short", timeZone: "America/Guayaquil",
 });
 
-export default async function AdminAccessPage({ searchParams }: { searchParams: Promise<{ resultado?: string }> }) {
+export default async function AdminAccessPage({ searchParams }: { searchParams: Promise<AccessQuery> }) {
   const { supabase, role, userId } = await requireAdmin();
   const canManage = hasAdminPermission(role, "roles.manage");
-  const [params, history, invitations, team] = await Promise.all([
-    searchParams,
-    supabase.rpc("historial_acceso_admin"),
-    canManage ? supabase.rpc("listar_invitaciones_admin") : null,
-    canManage ? supabase.from("perfiles_admin").select("id,nombre_completo,rol,activo")
-      .order("nombre_completo").limit(100).returns<TeamMember[]>() : null,
+  const params = await searchParams;
+  const [team, invitations] = await Promise.all([
+    canManage ? readAdminTeam(supabase) : null,
+    canManage ? readPendingAdminInvitations(supabase, readAdminPage(params.invitaciones)) : null,
   ]);
-  const entries = Array.isArray(history.data) ? history.data as Activity[] : [];
-  const invitationList = Array.isArray(invitations?.data) ? invitations.data as Invitation[] : [];
+  const activeMembers = (team ?? []).filter((member) => member.activo)
+    .sort((first, second) => adminNameCollator.compare(first.nombre_completo, second.nombre_completo));
+  const membersPage = paginateAdminRows(activeMembers, readAdminPage(params.equipo));
+
+  function pageHref(section: AccessList, page: number) {
+    const pages = { equipo: membersPage.page, invitaciones: invitations?.page ?? 1 };
+    const query = new URLSearchParams();
+    for (const key of ["equipo", "invitaciones"] as const) {
+      const target = key === section ? page : pages[key];
+      if (target > 1) query.set(key, String(target));
+    }
+    return query.size ? `/admin/accesos?${query}` : "/admin/accesos";
+  }
 
   return (
     <div className="space-y-6">
@@ -90,67 +67,54 @@ export default async function AdminAccessPage({ searchParams }: { searchParams: 
             <p className="text-sm leading-6 text-muted-foreground">Genera un código para el correo de la persona que incorporas al equipo. La persona lo activa desde Mi cuenta → Acceso administrativo.</p>
             <CreateAdminInvitationForm />
             <div className="space-y-3 border-t border-border pt-4">
-              <h2 className="font-semibold text-dark-blue">Invitaciones recientes</h2>
+              <h2 className="font-semibold text-dark-blue">Invitaciones pendientes</h2>
               {invitations?.error ? <p role="status" className="text-sm text-muted-foreground">No pudimos cargar las invitaciones. Actualiza la página.</p> : null}
-              {!invitations?.error && !invitationList.length ? <p className="text-sm text-muted-foreground">Todavía no has generado invitaciones.</p> : null}
-              {invitationList.map((invitation) => (
+              {!invitations?.error && !invitations?.total ? <p className="text-sm text-muted-foreground">No hay invitaciones pendientes.</p> : null}
+              {invitations?.items.map((invitation) => (
                 <article key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 [overflow-wrap:anywhere]">
                   <div className="min-w-0 space-y-1 text-sm">
                     <p className="font-semibold text-dark-blue">{invitation.correo}</p>
-                    <p className="text-muted-foreground">{invitationStates[invitation.estado]} · Vencimiento: {dateFormatter.format(new Date(invitation.vence_en))}</p>
+                    <p className="text-muted-foreground">Vence el {dateFormatter.format(new Date(invitation.vence_en))}</p>
                   </div>
-                  {invitation.estado === "pendiente" ? (
-                    <form action={revokeAdminInvitation}>
-                      <input type="hidden" name="invitacion" value={invitation.id} />
-                      <Button type="submit" variant="outline" size="sm">Cancelar invitación</Button>
-                    </form>
-                  ) : null}
+                  <form action={revokeAdminInvitation}>
+                    <input type="hidden" name="invitacion" value={invitation.id} />
+                    <Button type="submit" variant="outline" size="sm">Cancelar invitación</Button>
+                  </form>
                 </article>
               ))}
+              {invitations && !invitations.error ? <AdminPagination label="invitaciones pendientes" {...invitations} hrefForPage={(page) => pageHref("invitaciones", page)} /> : null}
             </div>
           </CardContent>
         </Card>
       ) : null}
-      {canManage && team?.data?.length ? (
+      {canManage && membersPage.total ? (
         <Card>
           <CardHeader><CardTitle>Cuentas del equipo</CardTitle></CardHeader>
           <CardContent>
             <ul className="divide-y divide-border">
-              {team.data.map((member) => (
+              {membersPage.items.map((member) => (
                 <li key={member.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                   <div className="min-w-0 [overflow-wrap:anywhere]">
                     <p className="font-semibold text-dark-blue">{member.nombre_completo}</p>
-                    <p className="mt-1 text-muted-foreground">{member.rol === "dueno" ? "Dueño · Cuenta protegida" : member.activo ? "Administrador · Acceso activo" : "Cliente · Acceso administrativo retirado"}</p>
+                    <p className="mt-1 text-muted-foreground">{member.rol === "dueno" ? "Dueño · Cuenta protegida" : "Administrador · Acceso activo"}</p>
                   </div>
-                  {member.rol === "admin" && member.activo && member.id !== userId ? <RetireAdminAccessButton id={member.id} name={member.nombre_completo} /> : null}
+                  <div className="ml-auto flex shrink-0 items-center gap-2">
+                    {member.rol === "admin" && member.id !== userId ? <RetireAdminAccessButton id={member.id} name={member.nombre_completo} /> : null}
+                    <AccountActivityButton memberId={member.id} name={member.nombre_completo} />
+                  </div>
                 </li>
               ))}
             </ul>
+            <AdminPagination label="cuentas del equipo" {...membersPage} hrefForPage={(page) => pageHref("equipo", page)} />
           </CardContent>
         </Card>
       ) : null}
-      <Card>
-        <CardHeader><CardTitle>{canManage ? "Actividad del equipo" : "Mi actividad"}</CardTitle></CardHeader>
-        <CardContent>
-          {history.error ? <p className="text-sm text-muted-foreground">El historial no está disponible en este momento.</p> : null}
-          {!history.error && entries.length === 0 ? <p className="text-sm text-muted-foreground">Todavía no hay actividad registrada.</p> : null}
-          <ul className="divide-y divide-border">
-            {entries.map((item) => {
-              const changes = item.cambios.map((field) => fieldLabels[field]).filter(Boolean).join(", ");
-              const action = item.pago_confirmado ? "Confirmó el pago de un pedido" : eventLabels[item.evento] ?? "Actualizó un registro";
-              return (
-                <li key={item.id} className="py-3 text-sm [overflow-wrap:anywhere]">
-                  <p><strong className="text-dark-blue">{item.administrador}</strong> · {action}</p>
-                  {item.recurso ? <p className="text-dark-blue">{item.recurso}</p> : null}
-                  {changes ? <p className="text-muted-foreground">Campos editados · {changes}</p> : null}
-                  {item.estado && orderStates[item.estado] ? <p className="text-muted-foreground">Estado · {orderStates[item.estado]}</p> : null}
-                  <time dateTime={item.fecha} className="text-xs text-muted-foreground">{dateFormatter.format(new Date(item.fecha))}</time>
-                </li>
-              );
-            })}
-          </ul>
-        </CardContent>
-      </Card>
+      {!canManage ? (
+        <Card>
+          <CardHeader><CardTitle>Mi actividad</CardTitle></CardHeader>
+          <CardContent><AccountActivityButton memberId={userId} /></CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

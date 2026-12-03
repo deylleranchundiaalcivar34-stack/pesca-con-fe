@@ -1,11 +1,13 @@
 import { BadgePercent, Sparkles } from "lucide-react";
-import { WELCOME_PROMOTION } from "@/lib/promocion-bienvenida";
-
-const promotionPercentage = Math.round(WELCOME_PROMOTION.percentage * 100);
+import { promotionPercentage, type PromotionEvent } from "@/lib/promociones";
+import { formatCurrency } from "@/lib/utilidades";
 
 /** Franja informativa del inicio; no contiene enlaces ni acciones. */
-export function HomeAnnouncementStrip() {
-  const promotionLabel = `${promotionPercentage}% de descuento en tu primera compra, con compra mínima de $${WELCOME_PROMOTION.minimumSubtotal}. Próximamente habrá más sorpresas.`;
+export function HomeAnnouncementStrip({ event }: { event: PromotionEvent }) {
+  const percentage = promotionPercentage(event);
+  const condition = event.firstPurchaseOnly ? "en tu primera compra" : `· ${event.name}`;
+  const minimum = event.minimumSubtotal > 0 ? ` · mínimo ${formatCurrency(event.minimumSubtotal)}` : "";
+  const promotionLabel = `${percentage} % de descuento ${condition}${minimum}.`;
 
   return (
     <div className="h-10 sm:h-11">
@@ -19,9 +21,9 @@ export function HomeAnnouncementStrip() {
 
           <div className="relative h-5 min-w-0 flex-1 overflow-hidden" aria-hidden="true">
             <p className="home-announcement-message home-announcement-message-primary">
-              <span className="text-dark-blue">{promotionPercentage}%</span>
-              <span className="sm:hidden">en tu primera compra · mínimo ${WELCOME_PROMOTION.minimumSubtotal}</span>
-              <span className="hidden sm:inline">de descuento en tu primera compra · compra mínima ${WELCOME_PROMOTION.minimumSubtotal}</span>
+              <span className="text-dark-blue">{percentage}%</span>
+              <span className="sm:hidden">{condition}{minimum}</span>
+              <span className="hidden sm:inline">de descuento {condition}{minimum}</span>
             </p>
             <p className="home-announcement-message home-announcement-message-secondary">
               <span className="text-dark-blue">Próximamente:</span>

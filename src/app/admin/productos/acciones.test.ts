@@ -33,6 +33,7 @@ function prepararBase(opciones: {
   productoPropio?: boolean;
   colisionProducto?: "sku" | "slug";
   agrupacionAmbiente?: "para-rio" | "para-mar";
+  atributoObligatorio?: boolean;
   imagenes?: Record<string, unknown>[];
   variantesGuardadas?: Record<string, unknown>[];
 } = {}) {
@@ -65,6 +66,9 @@ function prepararBase(opciones: {
         }
         if (tabla === "marcas") filas = [{ id: nodoId, activa: true }];
         if (tabla === "categorias") filas = [{ id: nodoId }];
+        if (tabla === "catalogo_atributos" && opciones.atributoObligatorio) {
+          filas = [{ id: nodoId, catalogo_nodo_id: nodoId, obligatorio: true }];
+        }
         if (tabla === "productos") {
           filas = [{ id: productoId }];
           if (metodo === "GET") {
@@ -119,9 +123,26 @@ function formulario() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(uploadProductImage).mockImplementation(async (file) => ({
+    public_id: file.name, secure_url: `https://pruebas.local/${file.name}`, url: `https://pruebas.local/${file.name}`,
+    resource_type: "image", bytes: file.size, width: 32, height: 32, format: "jpg", version: 1, signature: "prueba",
+  } as Awaited<ReturnType<typeof uploadProductImage>>));
 });
 
 describe("guardado de productos y colores", () => {
+  it("conserva el stock actualizado mientras una ficha estaba abierta", async () => {
+    const llamadas = prepararBase({ variantesGuardadas: [{ id: varianteId, stock: 13 }] });
+    const datos = formulario();
+    datos.set("productId", productoId);
+    datos.set("stockBaseline", JSON.stringify({ stock: 15, variants: [{ id: varianteId, stock: 15, isActive: true }] }));
+    await expect(saveProduct({ status: "idle", message: "" }, datos)).rejects.toThrow("REDIRECCIÓN AL LISTADO");
+    for (const tabla of ["productos", "producto_variantes"]) {
+      const update = llamadas.find((call) => call.tabla === tabla && call.metodo === "PATCH");
+      expect(update).toBeDefined();
+      expect(update?.datos).not.toHaveProperty("stock");
+    }
+  });
+
   it("conserva un color guardado que no aparecía en una pestaña desactualizada", async () => {
     const llamadas = prepararBase({ variantesGuardadas: [{ id: nodoId }] });
     const datos = formulario(); datos.set("productId", productoId);
@@ -149,12 +170,70 @@ describe("guardado de productos y colores", () => {
 
   const foto = (index = 0) => new File([new Uint8Array([0xff, 0xd8, 0xff])], `color-${index}.jpg`, { type: "image/jpeg" });
 
+  function formularioConFotoDeColor() {
+    const datos = formulario();
+    datos.append("images", foto());
+    datos.set("newImageVariantIds", JSON.stringify([varianteId]));
+    return datos;
+  }
+
+  it("rechaza un producto nuevo sin foto antes de crearlo", async () => {
+    const llamadas = prepararBase();
+    const resultado = await saveProduct({ status: "idle", message: "" }, formulario());
+    expect(resultado).toMatchObject({ status: "error", message: "Agrega al menos una foto para crear el producto." });
+    expect(resultado.productId).toBeUndefined();
+    expect(llamadas.every(({ metodo }) => metodo === "GET")).toBe(true);
+    expect(uploadProductImage).not.toHaveBeenCalled();
+  });
+
+  it.each(["price", "stock"])("rechaza el dato base vacío %s antes de crear un producto simple", async (campo) => {
+    const llamadas = prepararBase();
+    const datos = formulario();
+    datos.set("variantMode", "options");
+    datos.set("variants", "[]");
+    datos.delete(campo);
+    datos.append("images", foto());
+    const resultado = await saveProduct({ status: "idle", message: "" }, datos);
+    expect(resultado.message).toContain("Completa el precio y el stock");
+    expect(llamadas.every(({ metodo }) => metodo === "GET")).toBe(true);
+    expect(uploadProductImage).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una variante incompleta antes de crear el producto base", async () => {
+    const llamadas = prepararBase();
+    const datos = formularioConFotoDeColor();
+    const [variante] = JSON.parse(String(datos.get("variants")));
+    datos.set("variants", JSON.stringify([{ ...variante, stock: null }]));
+    const resultado = await saveProduct({ status: "idle", message: "" }, datos);
+    expect(resultado.message).toContain("El stock de la opción 1 no es válido");
+    expect(llamadas.every(({ metodo }) => metodo === "GET")).toBe(true);
+    expect(uploadProductImage).not.toHaveBeenCalled();
+  });
+
+  it("rechaza una especificación exigida por la categoría antes de crear la ficha", async () => {
+    const llamadas = prepararBase({ atributoObligatorio: true });
+    const resultado = await saveProduct({ status: "idle", message: "" }, formularioConFotoDeColor());
+    expect(resultado.message).toContain("Completa las características requeridas para esta categoría");
+    expect(llamadas.every(({ metodo }) => metodo === "GET")).toBe(true);
+    expect(uploadProductImage).not.toHaveBeenCalled();
+  });
+
+  it("permite crear un producto simple con stock cero y una foto principal", async () => {
+    const llamadas = prepararBase();
+    const datos = formulario();
+    datos.set("variantMode", "options");
+    datos.set("variants", "[]");
+    datos.set("stock", "0");
+    datos.append("images", foto());
+    await expect(saveProduct({ status: "idle", message: "" }, datos)).rejects.toThrow("REDIRECCIÓN AL LISTADO");
+    expect(llamadas.find(({ tabla, metodo }) => tabla === "productos" && metodo === "POST")?.datos).toMatchObject({ stock: 0 });
+    expect(llamadas.find(({ tabla, metodo }) => tabla === "producto_imagenes" && metodo === "POST")?.datos).toMatchObject([
+      { principal: true, alt: datos.get("name") },
+    ]);
+  });
+
   it.each([[20, 5], [24, 1]])("guarda %s fotos existentes más %s nuevas hasta completar 25", async (guardadas, nuevas) => {
     const llamadas = prepararBase({ imagenes: Array.from({ length: guardadas }, (_, index) => ({ id: `foto-${index}`, principal: index === 0 })) });
-    vi.mocked(uploadProductImage).mockImplementation(async (file) => ({
-      public_id: file.name, secure_url: `https://pruebas.local/${file.name}`, url: `https://pruebas.local/${file.name}`,
-      resource_type: "image", bytes: file.size, width: 32, height: 32, format: "jpg", version: 1, signature: "prueba",
-    } as Awaited<ReturnType<typeof uploadProductImage>>));
     const datos = formulario(); datos.set("productId", productoId); datos.set("variantMode", "options");
     for (let index = 0; index < nuevas; index++) datos.append("images", foto(index));
     await expect(saveProduct({ status: "idle", message: "" }, datos)).rejects.toThrow("REDIRECCIÓN AL LISTADO");
@@ -229,7 +308,7 @@ describe("guardado de productos y colores", () => {
 
   it.each(["sku", "slug"] as const)("explica una colisión concurrente de %s sin referencia técnica", async (campo) => {
     prepararBase({ colisionProducto: campo });
-    const resultado = await saveProduct({ status: "idle", message: "" }, formulario());
+    const resultado = await saveProduct({ status: "idle", message: "" }, formularioConFotoDeColor());
     expect(resultado.status).toBe("error");
     expect(resultado.message).toContain(campo === "sku" ? "SKU" : "mismo enlace");
     expect(resultado.message).not.toContain("Referencia:");
@@ -264,7 +343,7 @@ describe("guardado de productos y colores", () => {
 
   it("conserva el producto creado cuando falla el guardado de sus variantes", async () => {
     prepararBase({ fallaVariante: true });
-    const resultado = await saveProduct({ status: "idle", message: "" }, formulario());
+    const resultado = await saveProduct({ status: "idle", message: "" }, formularioConFotoDeColor());
     expect(resultado.status).toBe("error");
     expect(resultado.productId).toBe(productoId);
     expect(resultado.message).toContain("uno de sus SKU ya existe");
@@ -273,7 +352,7 @@ describe("guardado de productos y colores", () => {
 
   it("el reintento actualiza el mismo producto en lugar de crear un duplicado", async () => {
     prepararBase({ fallaVariante: true });
-    const datos = formulario();
+    const datos = formularioConFotoDeColor();
     const resultado = await saveProduct({ status: "idle", message: "" }, datos);
     datos.set("productId", resultado.productId!);
     const llamadas = prepararBase();

@@ -3,6 +3,7 @@ import {
   DEFAULT_CURRICAN_BASE_OPTION_NAME,
   getAutomaticVariantSummary,
   getProductBaseOptionName,
+  getProductTotalStock,
   hasColorVariants,
   hasSizeVariants,
   isCurricanProduct,
@@ -13,6 +14,24 @@ import {
 } from "@/lib/opciones-producto";
 
 describe("product base options", () => {
+  it("cuenta solo el stock de las variantes activas cuando se venden por separado", () => {
+    const variant = { isActive: true, stock: 4 };
+    const product = { catalogPath: [], stock: 6, variants: [variant, { isActive: false, stock: 8 }] };
+    expect(getProductTotalStock(product)).toBe(4);
+    expect(getProductTotalStock({ ...product, variants: [{ ...variant, stock: 0 }] })).toBe(0);
+    expect(getProductTotalStock({ ...product, variants: [] })).toBe(6);
+  });
+
+  it("suma la presentación base y las opciones vendibles de un curricán", () => {
+    const product = {
+      catalogPath: [{ slug: "curricanes", name: "Curricanes", level: "Tipo" }],
+      stock: 0,
+      variants: [{ isActive: true, stock: 3 }],
+    };
+    expect(getProductTotalStock(product)).toBe(3);
+    expect(getProductTotalStock({ ...product, stock: 1 })).toBe(4);
+  });
+
   it("detects the lure accessories branch and all its descendants", () => {
     expect(
       isLureAccessoryPath([

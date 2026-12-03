@@ -18,6 +18,7 @@ import type { DeliveryType, OrderItem, PaymentMethod } from "@/types/pedido";
 
 type CreateCheckoutOrderInput = {
   idempotencyKey: string;
+  promotionQuote?: { code: string | null; discount: number };
   customer: {
     addressId?: string;
     addressAlias?: string;
@@ -96,6 +97,7 @@ function isUuid(value: unknown) {
 
 function hasValidCheckoutContract(input: CreateCheckoutOrderInput) {
   const customer = input?.customer;
+  const quote = input?.promotionQuote;
   const stringsWithinLimits =
     (!customer?.addressId || isUuid(customer.addressId)) &&
     (!customer?.addressAlias || customer.addressAlias.trim().length <= 80) &&
@@ -108,6 +110,8 @@ function hasValidCheckoutContract(input: CreateCheckoutOrderInput) {
   return Boolean(
     customer &&
     isUuid(input.idempotencyKey) &&
+    (!quote || (Number.isFinite(quote.discount) && quote.discount >= 0 &&
+      (quote.code === null ? quote.discount === 0 : typeof quote.code === "string" && /^[A-Z0-9][A-Z0-9-]{0,39}$/.test(quote.code) && quote.discount > 0))) &&
     stringsWithinLimits &&
     ["retiro_local", "envio_servientrega"].includes(input.deliveryType) &&
     ["transferencia", "payphone"].includes(input.paymentMethod) &&
@@ -360,14 +364,21 @@ export async function createCheckoutOrder(input: CreateCheckoutOrderInput) {
       cantidad: item.quantity,
     })),
   };
+  const orderArgs = { payload, idempotency_key_input: input.idempotencyKey };
+  const quoteArgs = input.promotionQuote ? {
+    ...orderArgs, codigo_input: input.promotionQuote.code, descuento_input: input.promotionQuote.discount,
+  } : null;
+  const changedPromotion = { ok: false, message: "El descuento cambió. Revisa el nuevo total antes de continuar.", code: null, promotionChanged: true } as const;
 
   if (input.paymentMethod === "payphone" && payPhoneAdmin) {
     let { data: rpcOrder, error } = await supabase
-      .rpc("crear_pedido_payphone_idempotente", {
-        payload,
-        idempotency_key_input: input.idempotencyKey,
-      })
+      .rpc(quoteArgs ? "crear_pedido_payphone_evento" : "crear_pedido_payphone_idempotente", quoteArgs ?? orderArgs)
       .single<PayPhoneOrderRpcRow>();
+    if (quoteArgs && isMissingRpc(error)) {
+      const previous = await supabase.rpc("crear_pedido_payphone_idempotente", orderArgs).single<PayPhoneOrderRpcRow>();
+      rpcOrder = previous.data;
+      error = previous.error;
+    }
 
     // Permite publicar la aplicación antes de la migración sin interrumpir el
     // checkout. La ventana de compatibilidad desaparece al aplicar la RPC nueva.
@@ -381,6 +392,7 @@ export async function createCheckoutOrder(input: CreateCheckoutOrderInput) {
       error = legacy.error;
     }
 
+    if (error?.message === "PROMOCION_ACTUALIZADA") return changedPromotion;
     if (error || !rpcOrder) {
       console.error("PayPhone order creation failed", error);
       return {
@@ -456,11 +468,13 @@ export async function createCheckoutOrder(input: CreateCheckoutOrderInput) {
   }
 
   let { data: rpcOrder, error } = await supabase
-    .rpc("crear_pedido_web_idempotente", {
-      payload,
-      idempotency_key_input: input.idempotencyKey,
-    })
+    .rpc(quoteArgs ? "crear_pedido_web_evento" : "crear_pedido_web_idempotente", quoteArgs ?? orderArgs)
     .single<CheckoutOrderRpcRow>();
+  if (quoteArgs && isMissingRpc(error)) {
+    const previous = await supabase.rpc("crear_pedido_web_idempotente", orderArgs).single<CheckoutOrderRpcRow>();
+    rpcOrder = previous.data;
+    error = previous.error;
+  }
 
   if (isMissingRpc(error)) {
     const legacy = await supabase
@@ -470,6 +484,7 @@ export async function createCheckoutOrder(input: CreateCheckoutOrderInput) {
     error = legacy.error;
   }
 
+  if (error?.message === "PROMOCION_ACTUALIZADA") return changedPromotion;
   if (error || !rpcOrder) {
     console.error("Checkout order creation failed", error);
     return {

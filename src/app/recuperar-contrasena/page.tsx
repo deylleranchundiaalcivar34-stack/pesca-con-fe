@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function PasswordRecoveryPage() {
   return (
-    <PublicShell>
+    <PublicShell showWelcomePromotion={false}>
       <section className="bg-secondary py-12 sm:py-16">
         <div className="mx-auto flex max-w-6xl justify-center px-4 sm:px-6 lg:px-8">
           <PasswordRecoveryRequestForm />

@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { Download, FileSpreadsheet, PackageSearch } from "lucide-react";
-import type { Product } from "@/types/producto";
+import { AdminPagination } from "@/components/admin/paginador-admin";
+import type { AdminProductSummary as Product } from "@/types/producto";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utilidades";
+import { paginateAdminRows } from "@/lib/paginacion-admin";
 
 type InventoryRow = { sku: string; product: string; variant: string; category: string; brand: string; regularPrice: number; offerPrice?: number; stock: number; active: boolean };
 
@@ -34,10 +37,50 @@ function downloadExcel(rows: InventoryRow[]) {
 }
 
 export function InventoryExporter({ products }: { products: Product[] }) {
+  const [page, setPage] = useState(1);
   const rows = inventoryRows(products);
   const units = rows.reduce((sum, row) => sum + row.stock, 0);
   const unavailable = rows.filter((row) => row.stock === 0).length;
-  return <div className="space-y-6"><Card className="overflow-hidden border-primary/20"><CardContent className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between"><div className="flex gap-3"><span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><FileSpreadsheet className="size-6" /></span><div><p className="font-bold text-dark-blue">Archivo de inventario para Excel</p><p className="mt-1 text-sm text-muted-foreground">Incluye cada producto y cada variante activa, con SKU, precio y stock actual.</p></div></div><Button type="button" size="lg" onClick={() => downloadExcel(rows)}><Download />Exportar inventario</Button></CardContent></Card><div className="grid gap-4 sm:grid-cols-3"><Metric label="Referencias exportadas" value={String(rows.length)} /><Metric label="Unidades en inventario" value={String(units)} /><Metric label="Sin existencias" value={String(unavailable)} /></div><Card><CardHeader><CardTitle className="flex items-center gap-2"><PackageSearch className="size-5 text-primary" />Vista previa del archivo</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{rows.slice(0, 12).map((row, index) => <div key={`${row.sku}-${index}`} className="rounded-lg bg-secondary p-3"><p className="font-semibold text-dark-blue">{row.product}{row.variant ? ` · ${row.variant}` : ""}</p><p className="mt-1 text-xs text-muted-foreground">SKU: {row.sku || "Sin SKU"} · {row.category}</p><p className="mt-2 flex justify-between text-sm"><span>Stock: <strong>{row.stock}</strong></span><span>{formatCurrency(row.offerPrice ?? row.regularPrice)}</span></p></div>)}</CardContent></Card></div>;
+  const pagination = paginateAdminRows(rows, page);
+
+  return (
+    <div className="space-y-6">
+      <Card className="overflow-hidden border-primary/20">
+        <CardContent className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><FileSpreadsheet className="size-6" /></span>
+            <div>
+              <p className="font-bold text-dark-blue">Archivo de inventario para Excel</p>
+              <p className="mt-1 text-sm text-muted-foreground">Incluye cada producto y cada variante activa, con SKU, precio y stock actual.</p>
+            </div>
+          </div>
+          <Button type="button" size="lg" onClick={() => downloadExcel(rows)}><Download />Exportar inventario</Button>
+        </CardContent>
+      </Card>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Metric label="Referencias exportadas" value={String(rows.length)} />
+        <Metric label="Unidades en inventario" value={String(units)} />
+        <Metric label="Sin existencias" value={String(unavailable)} />
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><PackageSearch className="size-5 text-primary" />Vista previa del archivo</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {pagination.items.map((row, index) => (
+              <div key={`${row.sku}-${pagination.offset + index}`} className="rounded-lg bg-secondary p-3">
+                <p className="font-semibold text-dark-blue">{row.product}{row.variant ? ` · ${row.variant}` : ""}</p>
+                <p className="mt-1 text-xs text-muted-foreground">SKU: {row.sku || "Sin SKU"} · {row.category}</p>
+                <p className="mt-2 flex justify-between text-sm"><span>Stock: <strong>{row.stock}</strong></span><span>{formatCurrency(row.offerPrice ?? row.regularPrice)}</span></p>
+              </div>
+            ))}
+          </div>
+          <AdminPagination label="vista previa del inventario" {...pagination} onPageChange={setPage} />
+        </CardContent>
+      </Card>
+    </div>
+  );
 }
 
 function Metric({ label, value }: { label: string; value: string }) { return <Card className="p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-black text-dark-blue">{value}</p></Card>; }

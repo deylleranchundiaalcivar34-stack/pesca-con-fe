@@ -24,7 +24,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
           Confirma pagos y gestiona los pedidos generados por la web.
         </p>
       </div>
-      <AdminOrderTable orders={orders} initialExpandedOrderId={initialExpandedOrderId} />
+      <AdminOrderTable key={initialExpandedOrderId ?? "lista"} orders={orders} initialExpandedOrderId={initialExpandedOrderId} />
     </div>
   );
 }

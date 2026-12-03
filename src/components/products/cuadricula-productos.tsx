@@ -30,12 +30,12 @@ export function ProductGrid({
     <div
       className={
         variant === "catalog"
-          ? "grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
+          ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
           : variant === "home"
-            ? "grid gap-5 sm:grid-cols-2 lg:grid-cols-4"
+            ? "grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
             : variant === "wishlist"
-              ? "grid gap-5 sm:grid-cols-2 lg:grid-cols-4"
-              : "grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+              ? "grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
+              : "grid gap-4 sm:grid-cols-2 min-[72rem]:grid-cols-3"
       }
     >
       {products.map((product, index) => (

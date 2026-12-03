@@ -4,9 +4,11 @@ import { Pencil } from "lucide-react";
 import { setBrandActive } from "@/app/admin/marcas/acciones";
 import { BrandStatusButton } from "@/components/admin/boton-estado-marca";
 import { BrandForm } from "@/components/admin/formulario-marca";
+import { AdminPagination } from "@/components/admin/paginador-admin";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -18,13 +20,14 @@ import {
 import { brandLogos } from "@/data/datos-negocio";
 import { getAdminBrands } from "@/lib/supabase/data";
 import { cn } from "@/lib/utilidades";
+import { adminNameCollator, normalizeAdminSearch, paginateAdminRows, readAdminPage } from "@/lib/paginacion-admin";
 
 type BrandFilter = "activas" | "inactivas" | "todas";
 
-const filterLinks: Array<{ href: string; label: string; value: BrandFilter }> = [
-  { href: "/admin/marcas", label: "Activas", value: "activas" },
-  { href: "/admin/marcas?estado=inactivas", label: "Inactivas", value: "inactivas" },
-  { href: "/admin/marcas?estado=todas", label: "Todas", value: "todas" },
+const filterLinks: Array<{ label: string; value: BrandFilter }> = [
+  { label: "Activas", value: "activas" },
+  { label: "Inactivas", value: "inactivas" },
+  { label: "Todas", value: "todas" },
 ];
 
 function getBrandFilter(value?: string | string[]): BrandFilter {
@@ -36,16 +39,30 @@ function getBrandFilter(value?: string | string[]): BrandFilter {
 export default async function AdminBrandsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ estado?: string | string[] }>;
+  searchParams: Promise<{ estado?: string | string[]; q?: string; orden?: string; pagina?: string }>;
 }) {
   const params = await searchParams;
   const activeFilter = getBrandFilter(params.estado);
+  const search = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
+  const query = normalizeAdminSearch(search);
+  const descending = params.orden === "za";
   const brands = await getAdminBrands();
   const filteredBrands = brands.filter((brand) => {
+    if (query && !normalizeAdminSearch(`${brand.nombre} ${brand.slug}`).includes(query)) return false;
     if (activeFilter === "activas") return brand.activa;
     if (activeFilter === "inactivas") return !brand.activa;
     return true;
-  });
+  }).sort((left, right) => (descending ? -1 : 1) * adminNameCollator.compare(left.nombre, right.nombre) || left.id.localeCompare(right.id));
+  const pagination = paginateAdminRows(filteredBrands, readAdminPage(params.pagina));
+
+  function brandHref(state: BrandFilter, page = 1) {
+    const values = new URLSearchParams();
+    if (state !== "activas") values.set("estado", state);
+    if (search) values.set("q", search);
+    if (descending) values.set("orden", "za");
+    if (page > 1) values.set("pagina", String(page));
+    return `/admin/marcas${values.size ? `?${values}` : ""}`;
+  }
 
   return (
     <div className="space-y-6">
@@ -68,7 +85,9 @@ export default async function AdminBrandsPage({
                 return (
                   <Link
                     key={item.value}
-                    href={item.href}
+                    href={brandHref(item.value)}
+                    aria-current={isActive ? "page" : undefined}
+                    scroll={false}
                     className={cn(
                       "rounded-md border px-3 py-2 text-sm font-semibold transition",
                       isActive
@@ -84,6 +103,21 @@ export default async function AdminBrandsPage({
           </div>
         </CardHeader>
         <CardContent>
+          <form action="/admin/marcas" className="mb-3 flex flex-wrap items-end gap-2">
+            <input type="hidden" name="estado" value={activeFilter} />
+            <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium text-dark-blue">
+              Buscar marca
+              <Input name="q" type="search" defaultValue={search} placeholder="Nombre de la marca" maxLength={100} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium text-dark-blue">
+              Orden
+              <select name="orden" defaultValue={descending ? "za" : "az"} className="h-10 rounded-md border border-input bg-white px-3 text-sm">
+                <option value="az">Nombre A–Z</option>
+                <option value="za">Nombre Z–A</option>
+              </select>
+            </label>
+            <Button type="submit" variant="outline">Aplicar</Button>
+          </form>
           <Table>
             <TableHeader>
               <TableRow>
@@ -94,7 +128,7 @@ export default async function AdminBrandsPage({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredBrands.map((brand) => {
+              {pagination.items.map((brand) => {
                 const fixedLogo = brandLogos.find((item) => item.slug === brand.slug);
                 const databaseLogo =
                   brand.cloudinary_secure_url &&
@@ -170,6 +204,7 @@ export default async function AdminBrandsPage({
               No hay marcas para este filtro.
             </p>
           ) : null}
+          <AdminPagination label="marcas" {...pagination} hrefForPage={(page) => brandHref(activeFilter, page)} />
         </CardContent>
       </Card>
     </div>

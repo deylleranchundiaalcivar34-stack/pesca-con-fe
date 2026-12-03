@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "@/components/shared/imagen-optimizada";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { usePathname } from "next/navigation";
@@ -19,7 +20,6 @@ import {
   UserRound,
 } from "lucide-react";
 import { logout } from "@/app/auth/acciones";
-import { CartDrawer } from "@/components/cart/panel-carrito";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -32,6 +32,7 @@ import {
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -71,6 +72,10 @@ type ProductSearchResponse = {
 };
 
 const searchSuggestionCache = new Map<string, ProductSearchResponse>();
+const CartDrawerContents = dynamic(
+  () => import("@/components/cart/panel-carrito").then((module) => module.CartDrawerContents),
+  { loading: () => <p role="status" className="text-sm text-muted-foreground">Cargando carrito…</p> },
+);
 
 // Lee la sesion sin convertir todo el shell publico en render dinamico.
 function usePublicUser() {
@@ -259,16 +264,25 @@ export function HeaderCartButton() {
   const itemCount = useCartStore((state) => state.itemCount());
 
   return (
-    <CartDrawer>
-      <Button variant="dark" size="icon" className="relative" aria-label="Abrir carrito">
-        <ShoppingCart aria-hidden="true" />
-        {isClient && itemCount > 0 ? (
-          <span className="absolute -right-2 -top-2 flex size-5 items-center justify-center rounded-full bg-gold text-xs font-bold text-dark-blue">
-            {itemCount}
-          </span>
-        ) : null}
-      </Button>
-    </CartDrawer>
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button variant="dark" size="icon" className="relative" aria-label="Abrir carrito">
+          <ShoppingCart aria-hidden="true" />
+          {isClient && itemCount > 0 ? (
+            <span className="absolute -right-2 -top-2 flex size-5 items-center justify-center rounded-full bg-gold text-xs font-bold text-dark-blue">
+              {itemCount}
+            </span>
+          ) : null}
+        </Button>
+      </SheetTrigger>
+      <SheetContent side="right" className="flex flex-col overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>Carrito de compras</SheetTitle>
+          <SheetDescription>Revisa cantidades antes de generar tu pedido.</SheetDescription>
+        </SheetHeader>
+        <CartDrawerContents />
+      </SheetContent>
+    </Sheet>
   );
 }
 

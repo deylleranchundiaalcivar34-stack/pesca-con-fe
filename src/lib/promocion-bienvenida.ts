@@ -50,16 +50,18 @@ export function getWelcomePromotionDaysRemaining(now: Date = new Date()) {
 
 // Replica únicamente la vista previa del checkout. Postgres vuelve a validar y
 // calcular el beneficio al crear el pedido y es la fuente autoritativa.
-export function calculateWelcomePromotion({
+export function calculateEventPromotion({
   subtotal,
   available,
   hasExistingOffer,
+  event,
 }: {
   subtotal: number;
   available: boolean;
   hasExistingOffer: boolean;
+  event: { minimumSubtotal: number; maximumDiscount: number | null; percentage: number } | null;
 }): WelcomePromotionCalculation {
-  if (!available) {
+  if (!available || !event) {
     return { applies: false, discount: 0, amountUntilEligible: 0, reason: "no_disponible" };
   }
 
@@ -67,22 +69,24 @@ export function calculateWelcomePromotion({
     return { applies: false, discount: 0, amountUntilEligible: 0, reason: "oferta_existente" };
   }
 
-  if (subtotal < WELCOME_PROMOTION.minimumSubtotal) {
+  if (subtotal < event.minimumSubtotal) {
     return {
       applies: false,
       discount: 0,
-      amountUntilEligible: roundCurrency(WELCOME_PROMOTION.minimumSubtotal - subtotal),
+      amountUntilEligible: roundCurrency(event.minimumSubtotal - subtotal),
       reason: "subtotal_insuficiente",
     };
   }
 
+  const discount = Math.min(roundCurrency(subtotal * event.percentage), event.maximumDiscount ?? Infinity);
   return {
-    applies: true,
-    discount: Math.min(
-      roundCurrency(subtotal * WELCOME_PROMOTION.percentage),
-      WELCOME_PROMOTION.maximumDiscount,
-    ),
+    applies: discount > 0,
+    discount,
     amountUntilEligible: 0,
     reason: "aplicada",
   };
+}
+
+export function calculateWelcomePromotion(input: Omit<Parameters<typeof calculateEventPromotion>[0], "event">) {
+  return calculateEventPromotion({ ...input, event: WELCOME_PROMOTION });
 }

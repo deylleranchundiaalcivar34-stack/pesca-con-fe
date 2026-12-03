@@ -3,7 +3,6 @@ import { ProductForm } from "@/components/admin/formulario-producto";
 import {
   getAdminProductById,
   getAdminProductAttributes,
-  getAdminProductVariants,
   getBrands,
   getCatalogAttributes,
   getCatalogNavigation,
@@ -17,20 +16,19 @@ export default async function EditProductPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [product, variants, categories, catalogNodes, brands, catalogAttributes, productAttributes] = await Promise.all([
+  const [product, categories, catalogNodes, brands, catalogAttributes, productAttributes] = await Promise.all([
     getAdminProductById(id),
-    getAdminProductVariants(id),
     getCategories(),
     getCatalogNavigation(),
     getBrands(),
-    getCatalogAttributes(),
+    getCatalogAttributes({ fresh: true }),
     getAdminProductAttributes(id),
   ]);
 
   if (!product) notFound();
 
   return (
-    <div className="w-full max-w-full min-w-0 overflow-x-hidden space-y-6">
+    <div className="w-full min-w-0 space-y-6 overflow-x-clip">
       <div>
         <h1 className="text-2xl font-black text-dark-blue sm:text-3xl">Editar producto</h1>
         <p className="mt-1 text-muted-foreground">
@@ -40,7 +38,7 @@ export default async function EditProductPage({
       <ProductForm
         mode="edit"
         product={product}
-        variants={variants}
+        variants={product.variants}
         categories={categories}
         catalogNodes={catalogNodes}
         brands={Array.from(

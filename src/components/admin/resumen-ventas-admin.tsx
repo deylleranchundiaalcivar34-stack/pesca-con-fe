@@ -1,15 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, CreditCard, DollarSign, ReceiptText, TrendingUp } from "lucide-react";
+import { ChevronDown, CreditCard, DollarSign, TrendingUp } from "lucide-react";
 import type { Order } from "@/types/pedido";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { cn, formatCurrency } from "@/lib/utilidades";
+import { formatCurrency } from "@/lib/utilidades";
 import { getEcuadorDateKey } from "@/lib/operacion-admin";
+import { paginateAdminRows } from "@/lib/paginacion-admin";
+import { AdminPagination } from "@/components/admin/paginador-admin";
 
 type Period = "today" | "week" | "month" | "year" | "custom";
+type SalesOrder = Pick<Order, "createdAt" | "paidAt" | "paymentMethod" | "paymentStatus" | "status" | "total">;
 
 const PERIODS: { value: Period; label: string }[] = [
   { value: "today", label: "Hoy" },
@@ -19,7 +22,7 @@ const PERIODS: { value: Period; label: string }[] = [
   { value: "custom", label: "Rango" },
 ];
 
-function isCollected(order: Order) {
+function isCollected(order: SalesOrder) {
   return order.paymentStatus === "aprobado";
 }
 
@@ -39,10 +42,11 @@ function rangeFor(period: Period, start: string, end: string) {
 }
 
 // Analítica de ventas basada únicamente en pedidos ya cobrados.
-export function AdminSalesSummary({ orders }: { orders: Order[] }) {
+export function AdminSalesSummary({ orders }: { orders: SalesOrder[] }) {
   const [period, setPeriod] = useState<Period>("week");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [page, setPage] = useState(1);
   const range = rangeFor(period, customStart, customEnd);
 
   const inRangeOrders = useMemo(
@@ -85,19 +89,20 @@ export function AdminSalesSummary({ orders }: { orders: Order[] }) {
       .sort((a, b) => b.date.localeCompare(a.date));
   })();
   const maxDaily = Math.max(...dailyRows.map((row) => row.total), 1);
+  const pagination = paginateAdminRows(dailyRows, page);
 
   return (
-    <section className="space-y-4" aria-label="Resumen de ventas">
+    <section aria-label="Resumen de ventas">
       <Card className="overflow-hidden border-primary/15">
-        <CardContent className="flex flex-col gap-4 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
+        <CardContent className="flex flex-col gap-3 p-4 xl:flex-row xl:items-center xl:justify-between">
           <div>
             <div className="flex items-center gap-2 text-dark-blue">
               <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-white">
                 <TrendingUp className="size-5" aria-hidden="true" />
               </span>
               <div>
-                <p className="font-bold">Ventas del sitio</p>
-                <p className="text-sm text-muted-foreground">Solo cuenta pedidos online ya cobrados.</p>
+                <h2 className="font-bold">Ventas del sitio</h2>
+                <p className="text-xs text-muted-foreground">Cobros de los pedidos generados en la web.</p>
               </div>
             </div>
           </div>
@@ -108,7 +113,8 @@ export function AdminSalesSummary({ orders }: { orders: Order[] }) {
                 type="button"
                 size="sm"
                 variant={period === item.value ? "default" : "outline"}
-                onClick={() => setPeriod(item.value)}
+                aria-pressed={period === item.value}
+                onClick={() => { setPeriod(item.value); setPage(1); }}
               >
                 {item.label}
               </Button>
@@ -116,69 +122,72 @@ export function AdminSalesSummary({ orders }: { orders: Order[] }) {
           </div>
         </CardContent>
         {period === "custom" ? (
-          <CardContent className="grid gap-3 border-t border-border bg-secondary/45 p-4 sm:grid-cols-2 sm:p-5">
+          <CardContent className="grid gap-3 border-t border-border bg-secondary/45 p-4 sm:grid-cols-2">
             <label className="grid gap-1.5 text-sm font-medium text-dark-blue">
               Desde
-              <Input type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} />
+              <Input type="date" value={customStart} onChange={(event) => { setCustomStart(event.target.value); setPage(1); }} />
             </label>
             <label className="grid gap-1.5 text-sm font-medium text-dark-blue">
               Hasta
-              <Input type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} />
+              <Input type="date" value={customEnd} onChange={(event) => { setCustomEnd(event.target.value); setPage(1); }} />
             </label>
           </CardContent>
         ) : null}
-      </Card>
+        <CardContent className="grid grid-cols-2 gap-2 pt-0 sm:gap-3">
+          <Metric icon={DollarSign} title="Ventas cobradas" value={formatCurrency(total)} helper={`${saleCount} pedido(s) cobrado(s)`} />
+          <Metric icon={CreditCard} title="PayPhone" value={formatCurrency(payphoneTotal)} helper={`Transferencia: ${formatCurrency(otherTotal)}`} />
+        </CardContent>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric icon={DollarSign} title="Ventas cobradas" value={formatCurrency(total)} helper={`${saleCount} pedido(s) cobrado(s)`} />
-        <Metric icon={ReceiptText} title="Ticket promedio" value={formatCurrency(average)} helper="Promedio por pedido cobrado" />
-        <Metric icon={CalendarDays} title="Pendientes" value={String(pending.length)} helper="Esperan confirmación de pago" />
-        <Metric icon={CreditCard} title="PayPhone" value={formatCurrency(payphoneTotal)} helper={`Otros cobros: ${formatCurrency(otherTotal)}`} />
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle>Registro diario de ventas</CardTitle>
-            <p className="text-sm text-muted-foreground">Monto bruto cobrado por día, antes de comisiones de la pasarela.</p>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {dailyRows.length ? dailyRows.map((row) => (
-              <div key={row.date} className="grid gap-1.5">
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="font-medium text-dark-blue">{new Intl.DateTimeFormat("es-EC", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Guayaquil" }).format(new Date(`${row.date}T12:00:00`))}</span>
-                  <span className="font-semibold">{formatCurrency(row.total)} <span className="font-normal text-muted-foreground">· {row.orders} ped.</span></span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-secondary">
-                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.max((row.total / maxDaily) * 100, 4)}%` }} />
-                </div>
+        <details className="group border-t border-border">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-semibold text-dark-blue hover:bg-secondary/60 [&::-webkit-details-marker]:hidden">
+            Ver detalle de ventas <ChevronDown className="size-4 text-primary group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <CardContent className="grid gap-4 pt-2 xl:grid-cols-[1.2fr_0.8fr]">
+            <div className="space-y-3">
+              <div>
+                <h3 className="font-semibold text-dark-blue">Registro diario de ventas</h3>
+                <p className="text-xs text-muted-foreground">Monto bruto por día antes de comisiones.</p>
               </div>
-            )) : <EmptyState />}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-3"><CardTitle>Lectura rápida</CardTitle></CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <SummaryLine label="Pedidos online" value={String(inRangeOrders.length)} />
-            <SummaryLine label="Pedidos cobrados" value={String(collected.length)} success />
-            <SummaryLine label="Pendientes de pago" value={String(pending.length)} />
-            <div className="rounded-lg border border-primary/15 bg-secondary/60 p-3 text-muted-foreground">
-              Para preparar un envío, abre <span className="font-semibold text-dark-blue">Pedidos</span>: ahí está la ficha completa con cédula, ciudad, dirección, referencias y productos.
+              {dailyRows.length ? pagination.items.map((row) => (
+                <div key={row.date} className="grid gap-1.5">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="font-medium text-dark-blue">{new Intl.DateTimeFormat("es-EC", { day: "2-digit", month: "short", year: "numeric", timeZone: "America/Guayaquil" }).format(new Date(`${row.date}T12:00:00Z`))}</span>
+                    <span className="font-semibold">{formatCurrency(row.total)} <span className="font-normal text-muted-foreground">· {row.orders} ped.</span></span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-secondary">
+                    <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${Math.max((row.total / maxDaily) * 100, 4)}%` }} />
+                  </div>
+                </div>
+              )) : <EmptyState />}
+              <AdminPagination label="registro diario de ventas" {...pagination} onPageChange={setPage} />
+            </div>
+            <div className="space-y-2 text-sm">
+              <SummaryLine label="Pedidos web creados" value={String(inRangeOrders.length)} />
+              <SummaryLine label="Ticket promedio" value={formatCurrency(average)} />
+              <SummaryLine label="Pagos pendientes del período" value={String(pending.length)} />
             </div>
           </CardContent>
-        </Card>
-      </div>
+        </details>
+      </Card>
     </section>
   );
 }
 
 function Metric({ icon: Icon, title, value, helper }: { icon: typeof DollarSign; title: string; value: string; helper: string }) {
-  return <Card className="p-5"><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-muted-foreground">{title}</p><p className="mt-2 text-2xl font-black text-dark-blue">{value}</p><p className="mt-2 text-xs text-muted-foreground">{helper}</p></div><span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary"><Icon className="size-5" aria-hidden="true" /></span></div></Card>;
+  return (
+    <div className="flex min-w-0 items-start justify-between gap-2 rounded-lg bg-secondary/60 p-3">
+      <div className="min-w-0 wrap-anywhere">
+        <p className="text-xs font-medium text-muted-foreground">{title}</p>
+        <p className="text-lg font-black tabular-nums text-dark-blue">{value}</p>
+        <p className="text-xs text-muted-foreground">{helper}</p>
+      </div>
+      <Icon className="hidden size-5 shrink-0 text-primary sm:block" aria-hidden="true" />
+    </div>
+  );
 }
 
-function SummaryLine({ label, value, success = false }: { label: string; value: string; success?: boolean }) {
-  return <div className="flex items-center justify-between rounded-lg bg-secondary/60 px-3 py-2.5"><span className="text-muted-foreground">{label}</span><span className={cn("font-bold text-dark-blue", success && "text-emerald-700")}>{value}</span></div>;
+function SummaryLine({ label, value }: { label: string; value: string }) {
+  return <div className="flex items-center justify-between gap-3 rounded-lg bg-secondary/60 px-3 py-2.5"><span className="text-muted-foreground">{label}</span><span className="font-bold text-dark-blue">{value}</span></div>;
 }
 
 function EmptyState() {

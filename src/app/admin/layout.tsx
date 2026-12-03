@@ -19,15 +19,11 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   const { role } = await requireAdmin("admin.access", { requireAal2: false });
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-secondary">
-      <div className="flex min-w-0">
-        <AdminSidebar role={role} />
-        <div className="min-w-0 flex-1 overflow-x-hidden lg:ml-72">
-          <main className="w-full max-w-full overflow-x-hidden px-3 pb-6 pt-20 sm:px-6 lg:px-8 lg:py-6">
-            {children}
-          </main>
-        </div>
-      </div>
+    <div className="min-h-screen w-full bg-secondary [--admin-sidebar-width:13.5rem]">
+      <AdminSidebar role={role} />
+      <main className="min-w-0 px-3 pb-5 pt-3 [--card-padding:1rem] [--card-title-size:1.125rem] [--table-head-height:2.375rem] [--table-cell-padding-x:0.75rem] [--table-cell-padding-y:0.625rem] sm:px-4 lg:ml-(--admin-sidebar-width) lg:px-5 lg:pt-2">
+        {children}
+      </main>
     </div>
   );
 }

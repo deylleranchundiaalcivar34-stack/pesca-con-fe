@@ -14,7 +14,13 @@ export function FullCatalogLink({ onClick, ...props }: FullCatalogLinkProps) {
       href="/productos"
       onClick={(event) => {
         onClick?.(event);
-        if (event.defaultPrevented) return;
+        if (
+          event.defaultPrevented || event.button !== 0 ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          (event.currentTarget.target && event.currentTarget.target !== "_self") ||
+          event.currentTarget.hasAttribute("download")
+        ) return;
+
         if (
           window.location.pathname !== "/productos" ||
           (!window.location.search && !window.location.hash)

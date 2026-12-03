@@ -64,3 +64,14 @@ export interface Order {
   deliveryType: DeliveryType;
   createdAt: string;
 }
+
+export type AdminOrderSummary = Pick<Order,
+  "id" | "code" | "status" | "paymentMethod" | "paymentStatus" | "deliveryType" | "createdAt" |
+  "paidAt" | "total" | "discount" | "promotionCode"
+> & { customer: Pick<CustomerInfo, "fullName" | "cedula" | "phone" | "city"> };
+
+export type AdminOrderDetails = Pick<Order, "subtotal" | "shipping" | "paymentFee"> & {
+  promotionName?: string;
+  customer: Pick<CustomerInfo, "email" | "province" | "address" | "deliveryReference">;
+  items: Pick<OrderItem, "productId" | "variantId" | "productName" | "variantName" | "price" | "quantity">[];
+};

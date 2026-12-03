@@ -27,6 +27,14 @@ export function getProductBaseOptionName(
   return product.baseOptionName?.trim() || DEFAULT_CURRICAN_BASE_OPTION_NAME;
 }
 
+export function getProductTotalStock(product: Pick<Product, "catalogPath" | "stock"> & {
+  variants: Array<Pick<Product["variants"][number], "isActive" | "stock">>;
+}) {
+  const activeVariants = product.variants.filter((variant) => variant.isActive);
+  const baseStock = !activeVariants.length || isCurricanProduct(product) ? product.stock : 0;
+  return activeVariants.reduce((total, variant) => total + variant.stock, baseStock);
+}
+
 export function hasColorVariants(
   product: Pick<Product, "catalogPath" | "variants">,
 ) {

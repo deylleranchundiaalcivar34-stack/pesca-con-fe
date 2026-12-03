@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 interface DeleteProductDialogProps {
-  product: Product;
+  product: Pick<Product, "name" | "sku">;
   pending: boolean;
   result: PermanentProductDeleteResult | null;
   onOpenChange: (open: boolean) => void;

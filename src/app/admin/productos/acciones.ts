@@ -58,6 +58,25 @@ function getText(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
 }
 
+type StockBaseline = { stock: number; variants: { id: string; stock: number; isActive: boolean }[] };
+
+function readStockBaseline(formData: FormData): StockBaseline | undefined {
+  const raw = getText(formData, "stockBaseline");
+  if (!raw) return undefined;
+  let baseline: StockBaseline;
+  try {
+    baseline = JSON.parse(raw);
+  } catch {
+    throw new ProductFormError("Vuelve a abrir el producto para comprobar su stock.");
+  }
+  if (!baseline || !Number.isSafeInteger(baseline.stock) || baseline.stock < 0 || !Array.isArray(baseline.variants)
+    || baseline.variants.some((variant) => !variant || typeof variant.id !== "string"
+      || !Number.isSafeInteger(variant.stock) || variant.stock < 0 || typeof variant.isActive !== "boolean")) {
+    throw new ProductFormError("Vuelve a abrir el producto para comprobar su stock.");
+  }
+  return baseline;
+}
+
 function requireTextLength(value: string, label: string, maximum: number) {
   if ([...value].length > maximum) {
     throw new ProductFormError(`${label} supera el máximo de ${maximum} caracteres.`);
@@ -286,6 +305,7 @@ async function prepareProductImages(
     .filter((file): file is File => file instanceof File && file.size > 0);
 
   if (!files.length) {
+    if (!productId) throw new ProductFormError("Agrega al menos una foto para crear el producto.");
     return { files, existingImages: [], colors: [], variantIds: [] };
   }
 
@@ -311,13 +331,13 @@ async function prepareProductImages(
   }
 
   try {
+    const submitted = new Map(variants.map((variant) => [String(variant.id ?? "").trim().replace(/^new-/, ""), variant]));
+    for (const [index, id] of variantIds.entries()) {
+      const variant = submitted.get(id);
+      if (id && !variant) throw new Error(`El color de la foto ${index + 1} no está en este producto.`);
+      if (singleImagePerColor && variant) colors[index] = String(variant.attributes?.color ?? variant.name ?? "").trim();
+    }
     if (singleImagePerColor) {
-      const submitted = new Map(variants.map((variant) => [String(variant.id ?? "").replace(/^new-/, ""), variant]));
-      for (const [index, id] of variantIds.entries()) {
-        const variant = submitted.get(id);
-        if (id && !variant) throw new Error(`El color de la foto ${index + 1} no está en este producto.`);
-        if (variant) colors[index] = String(variant.attributes?.color ?? variant.name ?? "").trim();
-      }
       validateColorImageSelection(
         existingImages.map((image) => ({ variantId: image.variante_id ?? undefined, color: image.color ?? undefined })),
         variantIds.map((variantId, index) => ({ variantId, color: colors[index] })),
@@ -345,6 +365,7 @@ async function uploadImagesForProduct(
     return;
   }
 
+  const productName = getText(formData, "name");
   const hasImages = existingImages.length > 0;
   const previousMainImageId = existingImages.find((image) => image.principal)?.id;
   const mainImageIndexInput = getText(formData, "mainImageIndex");
@@ -407,7 +428,7 @@ async function uploadImagesForProduct(
         cloudinary_width: result.width,
         cloudinary_height: result.height,
         cloudinary_bytes: result.bytes,
-        alt: getText(formData, "imageAlt") || getText(formData, "name") || file.name,
+        alt: productName,
         color: imageColors[index] || null,
         variante_id: imageVariantIds[index] || null,
         orden: existingImages.length + index,
@@ -504,33 +525,16 @@ type ProductAttributeInput = {
   value?: string;
 };
 
-// Valida y reemplaza los atributos estructurados del producto. Nunca acepta
+// Valida las especificaciones antes de guardar el producto. Nunca acepta
 // atributos de otra categoría, aunque alguien manipule el formulario manualmente.
-async function saveProductAttributes(
+async function prepareProductAttributes(
   supabase: AdminClient,
-  productId: string,
   catalogNodeId: string | null,
   formData: FormData,
-  retainProductAttributes = false,
+  usesVariantAttributes: boolean,
 ) {
-  const rawVariants = getText(formData, "variants");
-  let submittedVariants: unknown = [];
-
-  try {
-    submittedVariants = rawVariants ? JSON.parse(rawVariants) : [];
-  } catch {
-    throw new ProductFormError("Las opciones del producto no tienen un formato válido.");
-  }
-
   // Cuando existen opciones, sus atributos son la única fuente técnica del producto.
-  if (Array.isArray(submittedVariants) && submittedVariants.length > 0 && !retainProductAttributes) {
-    const { error } = await supabase
-      .from("producto_atributos")
-      .delete()
-      .eq("producto_id", productId);
-    if (error) throw publicServerError("Product attributes lookup failed", error, "No se pudieron validar las características.");
-    return;
-  }
+  if (usesVariantAttributes) return [];
 
   const rawAttributes = getText(formData, "attributes");
   let submitted: ProductAttributeInput[] = [];
@@ -568,20 +572,7 @@ async function saveProductAttributes(
   }
   const rootNodeId = selectedCatalogPath[0]?.id ?? catalogNodeId;
 
-  if (isLureAccessoryPath(selectedCatalogPath)) {
-    const { error } = await supabase
-      .from("producto_atributos")
-      .delete()
-      .eq("producto_id", productId);
-    if (error) {
-      throw publicServerError(
-        "Lure accessory attributes clear failed",
-        error,
-        "No se pudieron actualizar las características del accesorio.",
-      );
-    }
-    return;
-  }
+  if (isLureAccessoryPath(selectedCatalogPath)) return [];
 
   const allowedDefinitions = (definitions ?? []).filter(
     (definition) => definition.catalogo_nodo_id === rootNodeId,
@@ -612,15 +603,24 @@ async function saveProductAttributes(
     throw new ProductFormError("Completa las características requeridas para esta categoría.");
   }
 
+  return normalized;
+}
+
+async function saveProductAttributes(
+  supabase: AdminClient,
+  productId: string,
+  attributes: Awaited<ReturnType<typeof prepareProductAttributes>>,
+) {
+
   const { error: deleteError } = await supabase
     .from("producto_atributos")
     .delete()
     .eq("producto_id", productId);
   if (deleteError) throw publicServerError("Product attributes replace failed", deleteError, "No se pudieron actualizar las características.");
 
-  if (normalized.length) {
+  if (attributes.length) {
     const { error: insertError } = await supabase.from("producto_atributos").insert(
-      normalized.map((attribute) => ({
+      attributes.map((attribute) => ({
         producto_id: productId,
         atributo_id: attribute.attributeId,
         valor: attribute.value,
@@ -643,10 +643,23 @@ function getRemovedVariantIds(formData: FormData): string[] {
   return [...new Set(ids.map((id) => requireUuid(String(id), "Opción que quieres quitar")))];
 }
 
-async function saveProductVariants(
-  supabase: AdminClient,
-  productId: string,
-  formData: FormData,
+function getProductVariantInputs(formData: FormData): VariantInput[] {
+  let variants: unknown;
+  try {
+    variants = JSON.parse(getText(formData, "variants") || "[]");
+  } catch {
+    throw new ProductFormError("Las opciones del producto no tienen un formato válido.");
+  }
+
+  if (!Array.isArray(variants) || variants.some((variant) => !variant || typeof variant !== "object" || Array.isArray(variant))) {
+    throw new ProductFormError("Las opciones del producto no tienen un formato válido.");
+  }
+  if (variants.length > 100) throw new ProductFormError("Un producto no puede tener más de cien opciones.");
+  return variants;
+}
+
+function prepareProductVariants(
+  variants: VariantInput[],
   pricing: {
     basePrice: number;
     baseOfferPrice: number | null;
@@ -655,23 +668,6 @@ async function saveProductVariants(
     usesSizeVariants: boolean;
   },
 ) {
-  const rawVariants = getText(formData, "variants");
-  let variants: VariantInput[] = [];
-
-  try {
-    variants = rawVariants ? JSON.parse(rawVariants) : [];
-  } catch {
-    throw new ProductFormError("Las opciones del producto no tienen un formato válido.");
-  }
-
-  if (!Array.isArray(variants)) {
-    throw new ProductFormError("Las opciones del producto no tienen un formato válido.");
-  }
-
-  if (variants.length > 100) {
-    throw new ProductFormError("Un producto no puede tener más de cien opciones.");
-  }
-
   const normalized = variants.map((variant, index) => {
     const name = requireTextLength(
       String(variant.name ?? "").trim(),
@@ -697,8 +693,8 @@ async function saveProductVariants(
     const additionalPrice = Number(variant.additionalPrice ?? 0);
     const price = pricing.usesAdditionalPrice
       ? pricing.basePrice + additionalPrice
-      : Number(variant.price);
-    const stock = Number(variant.stock);
+      : variant.price ?? Number.NaN;
+    const stock = variant.stock ?? Number.NaN;
 
     if (!name) throw new ProductFormError(`Completa el nombre de la opción ${index + 1}.`);
     if (
@@ -778,7 +774,6 @@ async function saveProductVariants(
 
     return {
       id,
-      producto_id: productId,
       nombre: pricing.usesSizeVariants ? size : name,
       descripcion: variantDescription || null,
       atributos: normalizedAttributes,
@@ -804,6 +799,19 @@ async function saveProductVariants(
       );
     }
   }
+  if (new Set(normalized.map((variant) => variant.id)).size !== normalized.length) {
+    throw new ProductFormError("Una opción del producto está repetida.");
+  }
+  return normalized;
+}
+
+async function saveProductVariants(
+  supabase: AdminClient,
+  productId: string,
+  variants: ReturnType<typeof prepareProductVariants>,
+  removedVariantIds: string[],
+  baseline?: StockBaseline,
+) {
   const { data: storedVariants, error: storedError } = await supabase
     .from("producto_variantes")
     .select("id")
@@ -813,42 +821,36 @@ async function saveProductVariants(
 
   const storedIds = (storedVariants ?? []).map((variant) => variant.id);
   const storedIdSet = new Set(storedIds);
-  const existingRows = normalized.filter((variant) => storedIdSet.has(variant.id));
-  const newRows = normalized.filter((variant) => !storedIdSet.has(variant.id));
-  const submittedIds = new Set(normalized.map((variant) => variant.id));
+  const existingRows = variants.filter((variant) => storedIdSet.has(variant.id));
+  const newRows = variants.filter((variant) => !storedIdSet.has(variant.id));
+  const submittedIds = new Set(variants.map((variant) => variant.id));
   // Una pestaña antigua no debe desactivar colores que nunca llegó a mostrar.
-  const removedIds = getRemovedVariantIds(formData).filter((id) => storedIdSet.has(id) && !submittedIds.has(id));
+  const removedIds = removedVariantIds.filter((id) => storedIdSet.has(id) && !submittedIds.has(id));
+  const originalStocks = new Map(baseline?.variants.map((variant) => [variant.id, variant.stock]));
 
   for (const variant of existingRows) {
-    const { id, ...payload } = variant;
-    const { error } = await supabase
+    const { id, stock, ...details } = variant;
+    const original = originalStocks.get(id);
+    const payload = original === stock ? details : { ...details, stock };
+    const query = supabase
       .from("producto_variantes")
       .update(payload)
       .eq("id", id)
       .eq("producto_id", productId);
-    if (error) {
-      await explainVariantSkuConflict(supabase, error, variants);
-      throw publicServerError("Product variant update failed", error, "No se pudo actualizar una variante.");
+    const checkStock = original !== undefined && original !== stock;
+    const result = checkStock ? await query.eq("stock", original).select("id").maybeSingle() : await query;
+    if (result.error) {
+      await explainVariantSkuConflict(supabase, result.error, variants);
+      throw publicServerError("Product variant update failed", result.error, "No se pudo actualizar una variante.");
+    }
+    if (checkStock && !result.data) {
+      throw new ProductFormError("Cambió el stock de una variante. Vuelve a abrir el producto antes de editarlo.");
     }
   }
 
   if (newRows.length) {
     const { error } = await supabase.from("producto_variantes").insert(
-      newRows.map((variant) => ({
-        id: variant.id,
-        producto_id: variant.producto_id,
-        nombre: variant.nombre,
-        descripcion: variant.descripcion,
-        atributos: variant.atributos,
-        imagen: variant.imagen,
-        sku: variant.sku,
-        precio: variant.precio,
-        precio_oferta: variant.precio_oferta,
-        precio_adicional: variant.precio_adicional,
-        stock: variant.stock,
-        activo: variant.activo,
-        orden: variant.orden,
-      })),
+      newRows.map((variant) => ({ ...variant, producto_id: productId })),
     );
     if (error) {
       await explainVariantSkuConflict(supabase, error, variants);
@@ -1014,18 +1016,12 @@ async function persistProduct(
     throw new ProductFormError("Un producto no puede tener más de treinta características.");
   }
   features.forEach((feature) => requireTextLength(feature, "Una característica", 300));
-  let price = Number(getText(formData, "price"));
-  let stock = Number(getText(formData, "stock"));
-  const rawVariants = getText(formData, "variants");
-  let submittedVariants: unknown = [];
-
-  try {
-    submittedVariants = rawVariants ? JSON.parse(rawVariants) : [];
-  } catch {
-    throw new ProductFormError("Las opciones del producto no tienen un formato válido.");
-  }
-
-  const hasVariants = Array.isArray(submittedVariants) && submittedVariants.length > 0;
+  const priceInput = getText(formData, "price");
+  const stockInput = getText(formData, "stock");
+  let price = Number(priceInput);
+  let stock = Number(stockInput);
+  const submittedVariants = getProductVariantInputs(formData);
+  const hasVariants = submittedVariants.length > 0;
   const usesCurricanPricing = relations.isCurrican;
   const variantMode = getText(formData, "variantMode");
   if (
@@ -1039,61 +1035,60 @@ async function persistProduct(
   const usesSizeVariants = variantMode === "size" && !relations.isCurrican;
   const usesCalculatedVariants = usesColorVariants || usesSizeVariants;
 
-  if (usesCalculatedVariants) {
-    if (!Array.isArray(submittedVariants) || !submittedVariants.length) {
-      throw new ProductFormError(
-        `Agrega por lo menos un ${
-          usesSizeVariants ? "tamaño" : "color"
-        } con su SKU, precio y stock.`,
-      );
-    }
-
-    const managedVariants = submittedVariants as VariantInput[];
-    const summarySources = managedVariants.map((variant) => ({
-      price: Number(variant.price),
-      stock: Number(variant.stock),
-      isActive: variant.isActive !== false,
-    }));
-    const prices = summarySources.map((variant) => variant.price);
-    const stocks = summarySources.map((variant) => variant.stock);
-    const variantLabel = usesSizeVariants ? "tamaños" : "colores";
-
-    if (prices.some((value) => !Number.isFinite(value) || value < 0)) {
-      throw new ProductFormError(
-        `El precio de uno de los ${variantLabel} no es válido.`,
-      );
-    }
-    if (stocks.some((value) => !Number.isInteger(value) || value < 0)) {
-      throw new ProductFormError(
-        `El stock de uno de los ${variantLabel} no es válido.`,
-      );
-    }
-
-    const automaticSummary = getAutomaticVariantSummary(summarySources);
-    price = automaticSummary.price;
-    stock = automaticSummary.stock;
+  if (usesCalculatedVariants && !hasVariants) {
+    const variant = usesSizeVariants ? "tamaño" : "color";
+    throw new ProductFormError(`Agrega por lo menos un ${variant} con su SKU, precio y stock.`);
   }
 
-  if (!Number.isFinite(price) || price < 0) {
-    throw new ProductFormError("El precio del producto no es válido.");
-  }
-  if (!Number.isInteger(stock) || stock < 0) {
-    throw new ProductFormError("El stock del producto no es válido.");
+  if (!usesCalculatedVariants) {
+    if (!productId && (!priceInput || !stockInput)) {
+      throw new ProductFormError("Completa el precio y el stock en Opciones para crear el producto.");
+    }
+    if (!Number.isFinite(price) || price < 0) throw new ProductFormError("El precio del producto no es válido.");
+    if (!Number.isInteger(stock) || stock < 0) throw new ProductFormError("El stock del producto no es válido.");
   }
 
   const offerPrice = hasVariants && !usesCurricanPricing
     ? null
     : parseOfferPrice(getText(formData, "offerPrice"), price, "El precio de oferta");
+  const preparedVariants = prepareProductVariants(submittedVariants, {
+    basePrice: price,
+    baseOfferPrice: offerPrice,
+    usesAdditionalPrice: usesCurricanPricing,
+    usesColorVariants,
+    usesSizeVariants,
+  });
+  if (usesCalculatedVariants) {
+    const summary = getAutomaticVariantSummary(preparedVariants.map((variant) => ({
+      price: variant.precio,
+      stock: variant.stock,
+      isActive: variant.activo,
+    })));
+    price = summary.price;
+    stock = summary.stock;
+  }
+
   await validateProductVariantSkus(supabase, submittedVariants);
-  getRemovedVariantIds(formData);
+  const removedVariantIds = getRemovedVariantIds(formData);
   const preparedImages = await prepareProductImages(
     supabase,
     productId || null,
     formData,
-    submittedVariants as VariantInput[],
+    submittedVariants,
     usesColorVariants && relations.categorySlug === "senuelos",
   );
+  const preparedAttributes = await prepareProductAttributes(
+    supabase,
+    relations.catalogNodeId,
+    formData,
+    hasVariants && !usesCurricanPricing && !usesCalculatedVariants,
+  );
 
+  const baseline = productId ? readStockBaseline(formData) : undefined;
+  const originalStock = baseline && usesCalculatedVariants
+    ? baseline.variants.filter((variant) => variant.isActive).reduce((total, variant) => total + variant.stock, 0)
+    : baseline?.stock;
+  const shouldWriteStock = originalStock !== stock;
   const payload = {
     categoria_id: relations.categoryId,
     subcategoria_id: relations.subcategoryId,
@@ -1104,7 +1099,7 @@ async function persistProduct(
     precio: price,
     precio_oferta: offerPrice,
     nombre_opcion_base: baseOptionName,
-    stock,
+    ...(shouldWriteStock ? { stock } : {}),
     descripcion: description,
     caracteristicas: features,
     youtube_video_id: getYouTubeVideoId(getText(formData, "youtubeVideoId")),
@@ -1116,36 +1111,18 @@ async function persistProduct(
     ? { ...payload, catalogo_nodo_id: relations.catalogNodeId }
     : payload;
 
+  let savedProductId: string;
   if (productId) {
-    const { data, error } = await supabase
+    const update = supabase
       .from("productos")
       .update(flexiblePayload)
-      .eq("id", productId)
-      .select("id")
-      .maybeSingle();
+      .eq("id", productId);
+    const checkStock = baseline && shouldWriteStock;
+    const { data, error } = await (checkStock ? update.eq("stock", baseline.stock) : update).select("id").maybeSingle();
     if (error) await explainProductIdentityConflict(supabase, error, identity);
+    if (!error && !data && checkStock) throw new ProductFormError("El stock cambió. Vuelve a abrir el producto antes de editarlo.");
     if (error || !data) throw publicServerError("Product update failed", error, "No se pudo actualizar el producto.");
-    onProductPersisted(data.id);
-    await saveProductVariants(supabase, productId, formData, {
-      basePrice: price,
-      baseOfferPrice: offerPrice,
-      usesAdditionalPrice: usesCurricanPricing,
-      usesColorVariants,
-      usesSizeVariants,
-    });
-    if (!usesColorVariants) {
-      await clearProductImageVariantLinks(supabase, productId, userId);
-    } else {
-      await saveExistingImageVariants(supabase, productId, formData, userId, relations.categorySlug === "senuelos");
-    }
-    await saveProductAttributes(
-      supabase,
-      productId,
-      relations.catalogNodeId,
-      formData,
-      usesCurricanPricing || usesCalculatedVariants,
-    );
-    await uploadImagesForProduct(supabase, productId, formData, userId, preparedImages);
+    savedProductId = data.id;
   } else {
     const { data, error } = await supabase
       .from("productos")
@@ -1158,27 +1135,18 @@ async function persistProduct(
       throw publicServerError("Product creation failed", error, "No se pudo crear el producto.");
     }
 
-    onProductPersisted(data.id);
-
-    await saveProductVariants(supabase, data.id, formData, {
-      basePrice: price,
-      baseOfferPrice: offerPrice,
-      usesAdditionalPrice: usesCurricanPricing,
-      usesColorVariants,
-      usesSizeVariants,
-    });
-    if (!usesColorVariants) {
-      await clearProductImageVariantLinks(supabase, data.id, userId);
-    }
-    await saveProductAttributes(
-      supabase,
-      data.id,
-      relations.catalogNodeId,
-      formData,
-      usesCurricanPricing || usesCalculatedVariants,
-    );
-    await uploadImagesForProduct(supabase, data.id, formData, userId, preparedImages);
+    savedProductId = data.id;
   }
+
+  onProductPersisted(savedProductId);
+  await saveProductVariants(supabase, savedProductId, preparedVariants, removedVariantIds, baseline);
+  if (!usesColorVariants) {
+    await clearProductImageVariantLinks(supabase, savedProductId, userId);
+  } else if (productId) {
+    await saveExistingImageVariants(supabase, savedProductId, formData, userId, relations.categorySlug === "senuelos");
+  }
+  await saveProductAttributes(supabase, savedProductId, preparedAttributes);
+  await uploadImagesForProduct(supabase, savedProductId, formData, userId, preparedImages);
 
   revalidatePublicProducts();
   revalidatePath("/admin/productos");

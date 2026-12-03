@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utilidades";
 import { getProductPricingSummary } from "@/lib/precios-producto";
+import { getProductTotalStock } from "@/lib/opciones-producto";
 import {
   getAlternateProductImages,
   pickRandomProductImage,
@@ -40,7 +41,8 @@ export function ProductCard({
   const [hoverImage, setHoverImage] = useState<(typeof alternateImages)[number] | null>(null);
   const [loadedHoverImageUrl, setLoadedHoverImageUrl] = useState<string | null>(null);
   const [isPointerOverCard, setIsPointerOverCard] = useState(false);
-  const outOfStock = product.stock === 0;
+  const stock = getProductTotalStock(product);
+  const outOfStock = stock === 0;
   const pricing = getProductPricingSummary(product);
   const productSummary =
     product.description.trim() ||
@@ -81,7 +83,7 @@ export function ProductCard({
           href={`/producto/${product.slug}`}
           className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <div className="relative aspect-[4/3] overflow-hidden bg-secondary">
+          <div className="relative aspect-[7/5] overflow-hidden bg-secondary">
             <Image
               src={product.mainImage}
               alt={product.imageAlt}
@@ -134,31 +136,31 @@ export function ProductCard({
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col p-4">
-        <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-1 flex-col p-3">
+        <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">
               {product.category} · {product.subcategory}
             </p>
             <Link href={`/producto/${product.slug}`} className="mt-1 block">
-              <h3 className="line-clamp-2 min-h-11 text-base font-bold leading-snug text-dark-blue hover:text-primary">
+              <h3 className="line-clamp-2 text-base font-bold leading-snug text-dark-blue hover:text-primary">
                 {product.name}
               </h3>
             </Link>
           </div>
           <Badge
-            variant={outOfStock ? "destructive" : product.stock <= 3 ? "warning" : "success"}
+            variant={outOfStock ? "destructive" : stock <= 3 ? "warning" : "success"}
             className="shrink-0 whitespace-nowrap"
           >
-            {outOfStock ? "Agotado" : `${product.stock} disp.`}
+            {outOfStock ? "Agotado" : `${stock} disp.`}
           </Badge>
         </div>
 
-        <p className="mt-2 min-h-5 text-sm text-muted-foreground">{product.brand}</p>
-        <div className="mt-auto flex flex-col gap-3 pt-4">
+        <p className="mt-1.5 text-sm text-muted-foreground">{product.brand}</p>
+        <div className="mt-auto flex flex-col gap-2.5 pt-2.5">
           <div
-            className={`flex min-h-[6.75rem] flex-col justify-end ${
-              pricing.hasOffer ? "rounded-lg border border-red-100 bg-red-50 px-3 py-2" : "px-1 py-2"
+            className={`flex flex-col ${
+              pricing.hasOffer ? "rounded-lg border border-red-100 bg-red-50 px-2.5 py-1.5" : "gap-1.5"
             }`}
           >
             {pricing.hasOffer ? (
@@ -173,22 +175,22 @@ export function ProductCard({
               </p>
             ) : null}
             {!pricing.hasOffer ? (
-              <div className="border-l-2 border-primary/20 pl-3">
+              <div className="border-l-2 border-primary/20 pl-2">
                 <p
                   title={productSummary}
-                  className="line-clamp-2 min-h-10 text-xs leading-5 text-muted-foreground"
+                  className="line-clamp-2 text-xs leading-relaxed text-muted-foreground"
                 >
                   {productSummary}
                 </p>
               </div>
             ) : null}
             <p
-              className={`min-w-0 whitespace-nowrap font-black ${!pricing.hasOffer ? "mt-auto" : ""} ${pricing.hasOffer ? "text-red-700" : "text-dark-blue"} ${
-                compactPrice ? "text-base sm:text-lg" : "text-xl sm:text-2xl"
+              className={`min-w-0 font-black ${pricing.hasOffer ? "text-red-700" : "text-dark-blue"} ${
+                compactPrice ? "text-base sm:text-lg" : "text-lg sm:text-xl"
               }`}
             >
               {pricing.hasVariants ? "Desde " : ""}
-              {formatCurrency(pricing.minimumEffectivePrice)}
+              <span className="whitespace-nowrap">{formatCurrency(pricing.minimumEffectivePrice)}</span>
             </p>
             {pricing.hasOffer ? (
               <p className="mt-0.5 text-[11px] font-bold text-red-700">

@@ -57,7 +57,7 @@ export default async function LoginPage({
   const googleEnabled = await isGoogleAuthEnabled();
 
   return (
-    <PublicShell>
+    <PublicShell showWelcomePromotion={false}>
       <section className="bg-secondary py-10 sm:py-14">
         <div className="mx-auto grid max-w-6xl overflow-hidden rounded-lg border border-border bg-white shadow-sm lg:grid-cols-[0.9fr_1.1fr]">
           <div className="relative flex min-h-[520px] flex-col justify-between overflow-hidden bg-dark-blue p-8 text-white sm:p-10">

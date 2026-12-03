@@ -1,16 +1,19 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPublicClient } from "@/lib/supabase/publico";
 import { createClient } from "@/lib/supabase/server";
+import { readAllRows, readRowsByIds } from "@/lib/supabase/consultas-paginadas";
 import { productBelongsToCatalogLanding } from "@/lib/productos-por-clasificacion";
 import { normalizeCatalogCategories, normalizeCatalogNavigation, normalizeProductCatalogPath, normalizeRodCatalogText } from "@/lib/estructura-catalogo";
 import { getProductImagesForView } from "@/lib/imagenes-producto";
 import { bankAccounts as fallbackBankAccounts, businessConfig as fallbackBusinessConfig, categories as fallbackCategories } from "@/data/datos-negocio";
 import type { BankAccount, BusinessConfig } from "@/types/negocio";
-import type { Order, OrderItem } from "@/types/pedido";
+import type { AdminOrderDetails, AdminOrderSummary, Order, OrderItem } from "@/types/pedido";
 import type {
+  AdminProductSummary,
   CatalogLanding,
   CatalogAttribute,
   CatalogNode,
@@ -384,23 +387,24 @@ async function getProductVariantsByProductIds(
 ) {
   if (!productIds.length) return new Map<string, ProductVariant[]>();
 
-  let query = supabase
+  const variantsQuery = (ids: string[]) => supabase
     .from("producto_variantes")
     .select("id, producto_id, nombre, descripcion, atributos, sku, precio, precio_oferta, precio_adicional, stock, imagen, activo, orden")
-    .in("producto_id", productIds)
+    .in("producto_id", ids)
     .order("orden", { ascending: true });
 
-  if (!includeInactive) {
-    query = query.eq("activo", true);
+  let rows: DbProductVariant[];
+  if (includeInactive) {
+    rows = await readRowsByIds(productIds, (ids, from, to) => variantsQuery(ids).order("nombre").order("id").range(from, to).returns<DbProductVariant[]>());
+  } else {
+    const { data, error } = await variantsQuery(productIds).eq("activo", true).order("id");
+    if (error) throw new Error(error.message);
+    rows = (data ?? []) as DbProductVariant[];
   }
-
-  const { data, error } = await query;
-
-  if (error) throw new Error(error.message);
 
   const grouped = new Map<string, DbProductVariant[]>();
 
-  for (const variant of (data ?? []) as DbProductVariant[]) {
+  for (const variant of rows) {
     grouped.set(variant.producto_id, [...(grouped.get(variant.producto_id) ?? []), variant]);
   }
 
@@ -427,27 +431,36 @@ function mapImages(rows: DbImage[]) {
     }));
 }
 
-// Carga las imagenes de varios productos en una sola consulta.
+// Carga las imágenes activas de varios productos.
 async function getProductImagesByProductIds(
   supabase: SupabaseClient,
   productIds: string[],
+  paged = false,
 ) {
   if (!productIds.length) {
     return new Map<string, ProductImage[]>();
   }
 
-  const { data, error } = await supabase
+  const imagesQuery = (ids: string[]) => supabase
     .from("producto_imagenes")
     .select("id, producto_id, variante_id, cloudinary_secure_url, alt, color, principal, orden, activo")
-    .in("producto_id", productIds)
+    .in("producto_id", ids)
     .eq("activo", true)
     .order("principal", { ascending: false })
-    .order("orden", { ascending: true });
+    .order("orden", { ascending: true })
+    .order("id");
 
-  if (error) throw new Error(error.message);
+  let rows: DbImage[];
+  if (paged) {
+    rows = await readRowsByIds(productIds, (ids, from, to) => imagesQuery(ids).range(from, to).returns<DbImage[]>());
+  } else {
+    const { data, error } = await imagesQuery(productIds);
+    if (error) throw new Error(error.message);
+    rows = (data ?? []) as DbImage[];
+  }
 
   const grouped = new Map<string, DbImage[]>();
-  for (const image of (data ?? []) as DbImage[]) {
+  for (const image of rows) {
     grouped.set(image.producto_id, [...(grouped.get(image.producto_id) ?? []), image]);
   }
 
@@ -887,8 +900,7 @@ export async function getCatalogNavigation(): Promise<CatalogNode[]> {
   return getCachedCatalogNavigation();
 }
 
-// Carga definiciones activas que hacen variar el formulario y los filtros por categoría.
-export async function getCatalogAttributes(): Promise<CatalogAttribute[]> {
+async function readCatalogAttributes(): Promise<CatalogAttribute[]> {
   const supabase = createPublicClient();
   const { data, error } = await supabase
     .from("catalogo_atributos")
@@ -897,7 +909,7 @@ export async function getCatalogAttributes(): Promise<CatalogAttribute[]> {
     .order("orden", { ascending: true })
     .order("etiqueta", { ascending: true });
 
-  if (error) return [];
+  if (error) throw new Error(error.message);
 
   return (data as DbCatalogAttribute[]).map((attribute) => ({
     id: attribute.id,
@@ -911,6 +923,16 @@ export async function getCatalogAttributes(): Promise<CatalogAttribute[]> {
     isFilterable: attribute.filtrable,
     sortOrder: attribute.orden,
   }));
+}
+
+const getCachedCatalogAttributes = unstable_cache(readCatalogAttributes, ["public-catalog-attributes"], {
+  tags: ["catalog"],
+  revalidate: publicDataRevalidateSeconds,
+});
+
+// Comparte las definiciones entre páginas públicas. El administrador consulta las vigentes.
+export function getCatalogAttributes({ fresh = false } = {}) {
+  return (fresh ? readCatalogAttributes() : getCachedCatalogAttributes()).catch(() => []);
 }
 
 // Obtiene valores estructurados para conservarlos al editar un producto.
@@ -932,7 +954,7 @@ export async function getAdminProductAttributes(productId: string): Promise<Reco
 }
 
 // Resuelve una landing por su ruta jerarquica y agrega productos de todo el subarbol.
-export async function getCatalogLanding(slugs: string[]): Promise<CatalogLanding | null> {
+const readCatalogLanding = cache(async (...slugs: string[]): Promise<CatalogLanding | null> => {
   if (!slugs.length || slugs.some((slug) => !slug.trim())) {
     return null;
   }
@@ -973,6 +995,10 @@ export async function getCatalogLanding(slugs: string[]): Promise<CatalogLanding
       isIndexable: contentRow?.indexable ?? true,
     },
   };
+});
+
+export function getCatalogLanding(slugs: string[]) {
+  return readCatalogLanding(...slugs);
 }
 
 // Devuelve las rutas completas de todos los nodos activos del catalogo.
@@ -988,16 +1014,14 @@ export async function getBrands() {
 // Lista marcas del panel admin, incluyendo inactivas.
 export async function getAdminBrands() {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  return readAllRows((from, to) => supabase
     .from("marcas")
     .select(
       "id, nombre, slug, activa, cloudinary_secure_url, cloudinary_width, cloudinary_height",
     )
-    .order("nombre", { ascending: true });
-
-  if (error) throw new Error(error.message);
-
-  return data ?? [];
+    .order("nombre", { ascending: true })
+    .order("id")
+    .range(from, to));
 }
 
 // Busca una marca para su formulario de edición administrativa.
@@ -1016,12 +1040,11 @@ export async function getAdminBrandById(id: string) {
 }
 
 // Lista nodos del catalogo para administracion, incluyendo inactivos.
-async function getAdminCatalogNodes(): Promise<CatalogNode[]> {
-  const supabase = await createClient();
+async function getAdminCatalogNodes(supabase: SupabaseClient): Promise<CatalogNode[]> {
   const { data, error } = await supabase
     .from("catalogo_nodos")
     .select(
-      "id, parent_id, nombre, slug, nivel, descripcion, imagen, activo, orden, titulo_landing, descripcion_corta, contenido_tecnico, imagen_alt, meta_title, meta_description, open_graph_image, indexable, actualizado_en",
+      "id, parent_id, nombre, slug, nivel, activo, orden",
     )
     .order("orden", { ascending: true })
     .order("nombre", { ascending: true });
@@ -1029,7 +1052,7 @@ async function getAdminCatalogNodes(): Promise<CatalogNode[]> {
   if (error) throw new Error(error.message);
   if (!data?.length) return [];
 
-  return normalizeCatalogNavigation(buildCatalogTree(data as DbCatalogNode[]));
+  return normalizeCatalogNavigation(buildCatalogTree(data.map((row) => ({ ...row, descripcion: null, imagen: null }))));
 }
 
 // Devuelve la configuracion comercial usada en checkout y datos estructurados.
@@ -1042,173 +1065,156 @@ export async function getBankAccounts(): Promise<BankAccount[]> {
   return fallbackBankAccounts;
 }
 
-// Carga productos para administracion con nombres de categoria, subcategoria y marca.
-export async function getAdminProducts() {
-  const supabase = await createClient();
-  const { data: products, error: productsError } = await supabase
-    .from("productos")
-    // La tabla expone únicamente estas columnas al cliente autenticado. Evitamos
-    // `select(*)` para no solicitar campos internos (autorías y metadatos) que
-    // la política de mínimo privilegio protege.
-    .select(
-      "id, categoria_id, subcategoria_id, marca_id, slug, nombre, sku, precio, precio_oferta, stock, descripcion, caracteristicas, youtube_video_id, destacado, activo, catalogo_nodo_id",
-    )
-    .order("nombre", { ascending: true });
+type DbAdminProductSummary = Pick<DbProduct,
+  "id" | "nombre" | "sku" | "precio" | "precio_oferta" | "nombre_opcion_base" | "stock" | "destacado" | "activo" | "catalogo_nodo_id"
+> & {
+  categorias: { nombre: string; slug: string } | null;
+  subcategorias: { nombre: string; slug: string } | null;
+  marcas: { nombre: string } | null;
+  producto_variantes: Pick<DbProductVariant, "id" | "nombre" | "sku" | "precio" | "precio_oferta" | "stock" | "activo">[];
+  producto_imagenes?: Pick<DbImage, "cloudinary_secure_url" | "alt">[];
+};
 
-  if (productsError) throw new Error(productsError.message);
+type DbAdminEditProduct = Omit<DbAdminProductSummary, "producto_imagenes" | "producto_variantes" | "marcas"> &
+  Pick<DbProduct, "slug" | "descripcion" | "caracteristicas" | "youtube_video_id"> & {
+    marcas: {
+      nombre: string;
+      slug: string;
+      cloudinary_secure_url: string | null;
+      cloudinary_width: number | null;
+      cloudinary_height: number | null;
+    } | null;
+  };
 
-  if (!products?.length) {
-    return [];
-  }
+export async function getAdminProductSummaries({ id, includeImage = false, supabase: client }: {
+  id?: string;
+  includeImage?: boolean;
+  supabase?: SupabaseClient;
+} = {}): Promise<AdminProductSummary[]> {
+  const supabase = client ?? await createClient();
+  const columns = "id,nombre,sku,precio,precio_oferta,nombre_opcion_base,stock,destacado,activo,catalogo_nodo_id,categorias(nombre,slug),subcategorias(nombre,slug),marcas(nombre),producto_variantes(id,nombre,sku,precio,precio_oferta,stock,activo)";
+  const [rows, catalogNodes] = await Promise.all([
+    readAllRows((from, to) => {
+      let query = supabase.from("productos")
+        .select(includeImage ? `${columns},producto_imagenes(cloudinary_secure_url,alt)` : columns)
+        .eq("producto_variantes.activo", true)
+        .order("orden", { referencedTable: "producto_variantes" })
+        .order("id", { referencedTable: "producto_variantes" });
+      if (id) query = query.eq("id", id);
+      if (includeImage) {
+        query = query.eq("producto_imagenes.activo", true)
+          .order("principal", { referencedTable: "producto_imagenes", ascending: false })
+          .order("orden", { referencedTable: "producto_imagenes" })
+          .order("id", { referencedTable: "producto_imagenes" })
+          .limit(1, { referencedTable: "producto_imagenes" });
+      }
+      return query.order("nombre").order("id").range(from, to).returns<DbAdminProductSummary[]>();
+    }),
+    getAdminCatalogNodes(supabase),
+  ]);
+  const paths = flattenCatalogNodes(catalogNodes);
 
-  const [categoriesResult, subcategoriesResult, brandsResult] =
-    await Promise.all([
-      supabase.from("categorias").select("id, nombre, slug"),
-      supabase.from("subcategorias").select("id, nombre, slug"),
-      supabase
-        .from("marcas")
-        .select(
-          "id, nombre, slug, cloudinary_secure_url, cloudinary_width, cloudinary_height",
-        ),
-    ]);
-  const { data: categories, error: categoriesError } = categoriesResult;
-  const { data: subcategories, error: subcategoriesError } = subcategoriesResult;
-  const { data: brands, error: brandsError } = brandsResult;
-
-  if (categoriesError || subcategoriesError || brandsError) {
-    throw new Error(
-      categoriesError?.message ??
-        subcategoriesError?.message ??
-        brandsError?.message ??
-        "No se pudieron cargar las relaciones de productos.",
-    );
-  }
-
-  const categoryById = new Map((categories ?? []).map((item) => [item.id, item]));
-  const subcategoryById = new Map((subcategories ?? []).map((item) => [item.id, item]));
-  const brandById = new Map((brands ?? []).map((item) => [item.id, item]));
-  const catalogPathsById = flattenCatalogNodes(await getAdminCatalogNodes());
-  const imagesByProduct = await getProductImagesByProductIds(
-    supabase,
-    products.map((row) => row.id),
-  );
-  const variantsByProduct = await getProductVariantsByProductIds(
-    supabase,
-    products.map((row) => row.id),
-    true,
-  );
-
-  return products.map((row) => {
-    const category = categoryById.get(row.categoria_id);
-    const subcategory = row.subcategoria_id ? subcategoryById.get(row.subcategoria_id) : null;
-    const brand = row.marca_id ? brandById.get(row.marca_id) : null;
-    const catalogPath = row.catalogo_nodo_id
-      ? catalogPathsById.get(row.catalogo_nodo_id)
-      : undefined;
-
-    return mapProduct(
-      {
-        id: row.id,
-        slug: row.slug,
-        nombre: row.nombre,
-        sku: row.sku,
-        marca: brand?.nombre ?? null,
-        marca_slug: brand?.slug ?? null,
-        marca_logo_url: brand?.cloudinary_secure_url ?? null,
-        marca_logo_width: brand?.cloudinary_width ?? null,
-        marca_logo_height: brand?.cloudinary_height ?? null,
-        categoria: category?.nombre ?? "Sin categoría",
-        categoria_slug: category?.slug ?? "sin-categoria",
-        subcategoria: subcategory?.nombre ?? null,
-        subcategoria_slug: subcategory?.slug ?? null,
-        catalogo_nodo_id: row.catalogo_nodo_id ?? null,
-        catalogo_ruta_ids: catalogPath?.map((item) => item.id ?? "") ?? null,
-        catalogo_ruta_nombres: catalogPath?.map((item) => item.name) ?? null,
-        catalogo_ruta_slugs: catalogPath?.map((item) => item.slug) ?? null,
-        catalogo_ruta_niveles: catalogPath?.map((item) => item.level) ?? null,
-        precio: row.precio,
-        precio_oferta: row.precio_oferta,
-        stock: row.stock,
-        descripcion: row.descripcion,
-        caracteristicas: row.caracteristicas,
-        youtube_video_id: row.youtube_video_id,
-        destacado: row.destacado,
-        activo: row.activo,
-        imagen_principal: null,
-        imagen_alt: null,
-      },
-      imagesByProduct.get(row.id),
-      variantsByProduct.get(row.id),
-      "admin",
-    );
+  return rows.map((row) => {
+    const category = row.categorias?.nombre ?? "Sin categoría";
+    const categorySlug = row.categorias?.slug ?? "sin-categoria";
+    const legacyPath: CatalogPathItem[] = [{ name: category, slug: categorySlug, level: "Categoria" }];
+    if (row.subcategorias) legacyPath.push({ name: row.subcategorias.nombre, slug: row.subcategorias.slug, level: "Subcategoria" });
+    const catalogPath = paths.get(row.catalogo_nodo_id ?? "") ?? legacyPath;
+    const image = row.producto_imagenes?.[0];
+    return {
+      id: row.id,
+      name: row.nombre,
+      sku: row.sku,
+      brand: row.marcas?.nombre ?? "Sin marca",
+      category,
+      categorySlug,
+      catalogPath: normalizeProductCatalogPath(catalogPath),
+      price: toNumber(row.precio),
+      offerPrice: row.precio_oferta == null ? undefined : toNumber(row.precio_oferta),
+      baseOptionName: row.nombre_opcion_base?.trim() || undefined,
+      stock: row.stock,
+      isFeatured: row.destacado,
+      isActive: row.activo,
+      mainImage: image?.cloudinary_secure_url ?? placeholderImage,
+      imageAlt: image?.alt || row.nombre,
+      variants: row.producto_variantes.map((variant) => ({
+        id: variant.id,
+        name: variant.nombre,
+        sku: variant.sku ?? "",
+        price: toNumber(variant.precio),
+        offerPrice: variant.precio_oferta == null ? undefined : toNumber(variant.precio_oferta),
+        stock: variant.stock,
+        isActive: variant.activo,
+      })),
+    };
   });
 }
 
-// Busca un producto admin por id para editarlo.
 export async function getAdminProductById(id: string) {
-  const products = await getAdminProducts();
-  return products.find((product) => product.id === id) ?? null;
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
+  const supabase = await createClient();
+  const [result, catalogNodes, imagesByProduct, variantsByProduct] = await Promise.all([
+    supabase.from("productos")
+      .select("id,slug,nombre,sku,precio,precio_oferta,nombre_opcion_base,stock,descripcion,caracteristicas,youtube_video_id,destacado,activo,catalogo_nodo_id,categorias(nombre,slug),subcategorias(nombre,slug),marcas(nombre,slug,cloudinary_secure_url,cloudinary_width,cloudinary_height)")
+      .eq("id", id).maybeSingle().overrideTypes<DbAdminEditProduct, { merge: false }>(),
+    getAdminCatalogNodes(supabase),
+    getProductImagesByProductIds(supabase, [id], true),
+    getProductVariantsByProductIds(supabase, [id], true),
+  ]);
+  if (result.error) throw new Error(result.error.message);
+  const row = result.data;
+  if (!row) return null;
+
+  const { categorias: category, subcategorias: subcategory, marcas: brand } = row;
+  const catalogPath = flattenCatalogNodes(catalogNodes).get(row.catalogo_nodo_id ?? "");
+
+  return mapProduct(
+    {
+      id: row.id,
+      slug: row.slug,
+      nombre: row.nombre,
+      sku: row.sku,
+      marca: brand?.nombre ?? null,
+      marca_slug: brand?.slug ?? null,
+      marca_logo_url: brand?.cloudinary_secure_url ?? null,
+      marca_logo_width: brand?.cloudinary_width ?? null,
+      marca_logo_height: brand?.cloudinary_height ?? null,
+      categoria: category?.nombre ?? "Sin categoría",
+      categoria_slug: category?.slug ?? "sin-categoria",
+      subcategoria: subcategory?.nombre ?? null,
+      subcategoria_slug: subcategory?.slug ?? null,
+      catalogo_nodo_id: row.catalogo_nodo_id ?? null,
+      catalogo_ruta_ids: catalogPath?.map((item) => item.id ?? "") ?? null,
+      catalogo_ruta_nombres: catalogPath?.map((item) => item.name) ?? null,
+      catalogo_ruta_slugs: catalogPath?.map((item) => item.slug) ?? null,
+      catalogo_ruta_niveles: catalogPath?.map((item) => item.level) ?? null,
+      precio: row.precio,
+      precio_oferta: row.precio_oferta,
+      nombre_opcion_base: row.nombre_opcion_base,
+      stock: row.stock,
+      descripcion: row.descripcion,
+      caracteristicas: row.caracteristicas,
+      youtube_video_id: row.youtube_video_id,
+      destacado: row.destacado,
+      activo: row.activo,
+      imagen_principal: null,
+      imagen_alt: null,
+    },
+    imagesByProduct.get(id),
+    variantsByProduct.get(id),
+    "admin",
+  );
 }
 
-// Carga todas las opciones de un producto para su editor administrativo.
-export async function getAdminProductVariants(productId: string): Promise<ProductVariant[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("producto_variantes")
-    .select("id, producto_id, nombre, descripcion, atributos, sku, precio, precio_oferta, precio_adicional, stock, imagen, activo, orden")
-    .eq("producto_id", productId)
-    .order("orden", { ascending: true })
-    .order("nombre", { ascending: true });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return (data ?? []).map((variant) => ({
-    id: variant.id,
-    productId: variant.producto_id,
-    name: variant.nombre,
-    description: variant.descripcion ?? "",
-    attributes: Object.fromEntries(
-      Object.entries(variant.atributos ?? {}).flatMap(([key, value]) =>
-        typeof value === "string" && value.trim() ? [[key, value]] : [],
-      ),
-    ),
-    sku: variant.sku ?? "",
-    price: toNumber(variant.precio),
-    offerPrice: variant.precio_oferta == null ? undefined : toNumber(variant.precio_oferta),
-    additionalPrice: variant.precio_adicional == null ? undefined : toNumber(variant.precio_adicional),
-    stock: variant.stock,
-    image: variant.imagen ?? undefined,
-    isActive: variant.activo,
-    sortOrder: variant.orden,
-  }));
-}
-
-// Carga pedidos para el panel administrativo.
-export async function getAdminOrders(): Promise<Order[]> {
-  const supabase = await createClient();
-  const { data: orders, error: ordersError } = await supabase
-    .from("pedidos")
-    .select("*")
-    .eq("es_borrador_pago", false)
-    .order("creado_en", { ascending: false });
-
-  if (ordersError) throw new Error(ordersError.message);
-
-  if (!orders?.length) {
-    return [];
-  }
-
-  const { data: items, error: itemsError } = await supabase
-    .from("pedido_items")
-    .select("*")
-    .in(
-      "pedido_id",
-      orders.map((order) => order.id),
-    );
-
-  if (itemsError) throw new Error(itemsError.message);
+export async function getAdminOrders(client?: SupabaseClient, promotionCode?: string): Promise<AdminOrderSummary[]> {
+  const supabase = client ?? await createClient();
+  const orders = await readAllRows((from, to) => {
+    const query = supabase.from("pedidos")
+      .select("id,codigo,cliente_nombre_completo,cliente_celular,cliente_cedula,cliente_ciudad,estado,metodo_pago,estado_pago,tipo_entrega,total,descuento,promocion_codigo,pagado_en,creado_en")
+      .eq("es_borrador_pago", false);
+    if (promotionCode) query.eq("promocion_codigo", promotionCode).gt("descuento", 0);
+    return query.order("creado_en", { ascending: false }).order("id", { ascending: false }).range(from, to);
+  });
 
   return orders.map((order) => ({
     id: order.id,
@@ -1217,32 +1223,10 @@ export async function getAdminOrders(): Promise<Order[]> {
       fullName: order.cliente_nombre_completo,
       cedula: order.cliente_cedula ?? undefined,
       phone: order.cliente_celular,
-      email: order.cliente_correo ?? undefined,
-      province: order.cliente_provincia ?? undefined,
       city: order.cliente_ciudad ?? undefined,
-      address: order.cliente_direccion ?? undefined,
-      deliveryReference: order.cliente_referencia_entrega ?? undefined,
     },
-    items: ((items ?? []) as Array<Record<string, unknown>>)
-      .filter((item) => item.pedido_id === order.id)
-      .map<OrderItem>((item) => ({
-        productId: String(item.producto_id ?? item.id),
-        variantId: typeof item.variante_id === "string" ? item.variante_id : undefined,
-        variantName:
-          typeof item.variante_nombre === "string" ? item.variante_nombre : undefined,
-        variantSku: typeof item.variante_sku === "string" ? item.variante_sku : undefined,
-        productName: String(item.producto_nombre),
-        productSlug: String(item.producto_slug),
-        image: typeof item.producto_imagen === "string" ? item.producto_imagen : placeholderImage,
-        price: toNumber(item.precio as number | string | null | undefined),
-        quantity: Number(item.cantidad ?? 0),
-        categorySlug: String(item.categoria_slug),
-      })),
-    subtotal: toNumber(order.subtotal),
     discount: toNumber(order.descuento),
     promotionCode: order.promocion_codigo ?? undefined,
-    shipping: toNumber(order.envio),
-    paymentFee: toNumber(order.recargo_pago),
     total: toNumber(order.total),
     status: order.estado,
     paymentMethod: order.metodo_pago ?? "transferencia",
@@ -1251,6 +1235,45 @@ export async function getAdminOrders(): Promise<Order[]> {
     deliveryType: order.tipo_entrega,
     createdAt: order.creado_en,
   }));
+}
+
+export async function getAdminOrderDetails(supabase: SupabaseClient, orderId: string): Promise<AdminOrderDetails | null> {
+  const [orderResult, items] = await Promise.all([
+    supabase.from("pedidos")
+      .select("cliente_correo,cliente_provincia,cliente_direccion,cliente_referencia_entrega,subtotal,envio,recargo_pago,promocion_codigo")
+      .eq("id", orderId).eq("es_borrador_pago", false).maybeSingle(),
+    readAllRows((from, to) => supabase.from("pedido_items")
+      .select("id,producto_id,variante_id,producto_nombre,variante_nombre,precio,cantidad")
+      .eq("pedido_id", orderId).order("id").range(from, to)),
+  ]);
+  if (orderResult.error) throw new Error(orderResult.error.message);
+  const order = orderResult.data;
+  if (!order) return null;
+
+  const promotion = order.promocion_codigo?.startsWith("EVENTO-")
+    ? await supabase.from("eventos_descuento").select("nombre").eq("codigo", order.promocion_codigo).maybeSingle()
+    : null;
+
+  return {
+    promotionName: promotion?.data?.nombre,
+    customer: {
+      email: order.cliente_correo ?? undefined,
+      province: order.cliente_provincia ?? undefined,
+      address: order.cliente_direccion ?? undefined,
+      deliveryReference: order.cliente_referencia_entrega ?? undefined,
+    },
+    items: items.map((item) => ({
+      productId: String(item.producto_id ?? item.id),
+      variantId: typeof item.variante_id === "string" ? item.variante_id : undefined,
+      variantName: typeof item.variante_nombre === "string" ? item.variante_nombre : undefined,
+      productName: String(item.producto_nombre),
+      price: toNumber(item.precio),
+      quantity: Number(item.cantidad ?? 0),
+    })),
+    subtotal: toNumber(order.subtotal),
+    shipping: toNumber(order.envio),
+    paymentFee: toNumber(order.recargo_pago),
+  };
 }
 
 // Carga pedidos asociados a un cliente autenticado.

@@ -28,7 +28,9 @@ export function getDiscountPercentage(source: PriceSource) {
   return Math.round(((source.price - source.offerPrice!) / source.price) * 100);
 }
 
-export function getProductPricingSummary(product: Product): ProductPricingSummary {
+export function getProductPricingSummary(product: PriceSource & Pick<Product, "catalogPath"> & {
+  variants: Array<PriceSource & Pick<ProductVariant, "isActive">>;
+}): ProductPricingSummary {
   const activeVariants = product.variants.filter((variant) => variant.isActive);
   const isCurrican = product.catalogPath.some((node) => node.slug === "curricanes");
   const priceSources = isCurrican ? [product, ...activeVariants] : activeVariants;

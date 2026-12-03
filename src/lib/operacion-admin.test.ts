@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   getEcuadorDateKey,
   isLowStock,
+  isOrderToAttend,
   isTodayInEcuador,
   resolveSelectedOrderId,
 } from "./operacion-admin";
@@ -15,6 +16,17 @@ describe("reglas operativas del panel administrador", () => {
     [4, false],
   ])("clasifica el stock %i correctamente", (stock, expected) => {
     expect(isLowStock(stock)).toBe(expected);
+  });
+
+  it.each([
+    ["pendiente_pago", true],
+    ["pagado_confirmado", true],
+    ["listo_retiro", true],
+    ["enviado", false],
+    ["retirado", false],
+    ["cancelado", false],
+  ] as const)("clasifica el pedido %s en la lista de atención", (status, expected) => {
+    expect(isOrderToAttend(status)).toBe(expected);
   });
 
   it("calcula el día con la zona horaria de Ecuador", () => {

@@ -13,6 +13,7 @@ import { ProductGrid } from "@/components/products/cuadricula-productos";
 import { Button } from "@/components/ui/button";
 import { getProductPricingSummary } from "@/lib/precios-producto";
 import { getCategories, getHomeProducts } from "@/lib/supabase/data";
+import { getActivePromotion } from "@/lib/supabase/promociones";
 
 const categoryOrder = ["canas", "carretes", "senuelos", "indumentaria"];
 
@@ -24,9 +25,10 @@ function getCategoryPosition(slug: string) {
 
 // Pagina principal: prioriza ofertas y usa destacados cuando no existen promociones.
 export default async function HomePage() {
-  const [categories, products] = await Promise.all([
+  const [categories, products, promotion] = await Promise.all([
     getCategories(),
     getHomeProducts(),
+    getActivePromotion(),
   ]);
   const homeCategories = [...categories].sort(
     (first, second) => getCategoryPosition(first.slug) - getCategoryPosition(second.slug),
@@ -49,7 +51,7 @@ export default async function HomePage() {
 
   return (
     <PublicShell>
-      <HomeAnnouncementStrip />
+      {promotion ? <HomeAnnouncementStrip event={promotion} /> : null}
       <HeroSection />
 
       <section className="home-deferred-section bg-white py-10 sm:py-20">

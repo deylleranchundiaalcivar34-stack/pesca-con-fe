@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 
 export default function ErrorPage({
   error,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error("Error no controlado en la tienda", {
@@ -30,7 +30,7 @@ export default function ErrorPage({
           Puede ser un problema temporal. Intenta nuevamente sin perder tu navegación.
         </p>
         <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
-          <Button onClick={() => unstable_retry()}>
+          <Button onClick={retry}>
             <RotateCcw aria-hidden="true" />
             Intentar nuevamente
           </Button>

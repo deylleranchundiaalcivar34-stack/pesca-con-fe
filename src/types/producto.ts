@@ -2,6 +2,13 @@ type CategorySlug = string;
 
 type BrandName = string;
 
+export type AdminProductSummary = Pick<Product,
+  "id" | "name" | "sku" | "brand" | "category" | "categorySlug" | "catalogPath" | "price" |
+  "offerPrice" | "baseOptionName" | "stock" | "mainImage" | "imageAlt" | "isFeatured" | "isActive"
+> & {
+  variants: Pick<ProductVariant, "id" | "name" | "sku" | "price" | "offerPrice" | "stock" | "isActive">[];
+};
+
 // Modelos de producto, categoria e imagen usados en catalogo y admin.
 interface ProductSubcategory {
   name: string;

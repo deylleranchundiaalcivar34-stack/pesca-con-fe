@@ -11,8 +11,8 @@ export function RetireAdminAccessButton({ id, name }: { id: string; name: string
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>
-        <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive">
-          <UserRoundMinus aria-hidden="true" />Quitar acceso
+        <Button type="button" variant="outline" size="icon" className="size-9 text-destructive hover:text-destructive" aria-label={`Quitar acceso a ${name}`} title="Quitar acceso">
+          <UserRoundMinus aria-hidden="true" />
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>
