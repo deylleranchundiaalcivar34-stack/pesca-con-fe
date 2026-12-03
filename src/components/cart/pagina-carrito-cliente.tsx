@@ -17,9 +17,9 @@ export function CartPageClient() {
 
   if (!isClient) {
     return (
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="space-y-4">
-          <Skeleton className="h-12 w-72" />
+      <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-4">
+          <Skeleton className="h-12 w-72 max-w-full" />
           <Skeleton className="h-32 w-full" />
           <Skeleton className="h-32 w-full" />
         </div>
@@ -50,7 +50,7 @@ export function CartPageClient() {
   }
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0">
         <div className="mb-6 flex flex-col gap-4 rounded-lg border border-border bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -88,7 +88,7 @@ export function CartPageClient() {
         </div>
       </div>
 
-      <aside className="lg:sticky lg:top-24 lg:self-start">
+      <aside className="min-w-0 lg:sticky lg:top-24 lg:self-start">
         <CartSummary />
       </aside>
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import Image, { getImageProps } from "next/image";
+import { getImageProps } from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { preload } from "react-dom";

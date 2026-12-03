@@ -16,7 +16,9 @@ import { createClient } from "@/lib/supabase/client";
 export function PasswordResetForm() {
   const router = useRouter();
   const [isReady, setIsReady] = useState(false);
+  const [isChecking, setIsChecking] = useState(true);
   const [isPending, setIsPending] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -28,10 +30,24 @@ export function PasswordResetForm() {
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (mounted && event === "PASSWORD_RECOVERY") {
         setIsReady(Boolean(session));
+        setIsChecking(false);
       }
 
       if (mounted && event === "SIGNED_OUT") {
         setIsReady(false);
+      }
+    });
+
+    // Espera al intercambio del enlace antes de mostrarlo como inválido.
+    void supabase.auth.initialize().then(({ error }) => {
+      if (mounted) {
+        if (error) setIsReady(false);
+        setIsChecking(false);
+      }
+    }).catch(() => {
+      if (mounted) {
+        setIsReady(false);
+        setIsChecking(false);
       }
     });
 
@@ -43,6 +59,7 @@ export function PasswordResetForm() {
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!isReady || isPending || isSaved) return;
     const formData = new FormData(event.currentTarget);
     const password = String(formData.get("password") ?? "");
     const confirmPassword = String(formData.get("confirmPassword") ?? "");
@@ -60,18 +77,38 @@ export function PasswordResetForm() {
 
     setIsPending(true);
     setMessage(null);
-    const supabase = createClient();
-    const { error } = await supabase.auth.updateUser({ password });
+    let passwordSaved = false;
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.updateUser({ password });
 
-    if (error) {
-      setMessage("No pudimos actualizar la contraseña. Solicita un enlace nuevo.");
+      if (error) {
+        if (error.code === "same_password") {
+          setMessage("La nueva contraseña debe ser diferente de la anterior.");
+        } else if (error.code === "weak_password") {
+          setMessage(passwordPolicyHint);
+        } else {
+          setMessage("No pudimos actualizar la contraseña. Solicita un enlace nuevo.");
+        }
+        return;
+      }
+
+      passwordSaved = true;
+      setIsSaved(true);
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) {
+        setMessage("Tu contraseña se guardó, pero no pudimos cerrar la sesión. Cierra la sesión antes de volver a ingresar.");
+        return;
+      }
+      router.replace("/login?passwordReset=1");
+      router.refresh();
+    } catch {
+      setMessage(passwordSaved
+        ? "Tu contraseña se guardó, pero no pudimos cerrar la sesión. Cierra la sesión antes de volver a ingresar."
+        : "No pudimos conectar para actualizar la contraseña. Tus datos se conservan; vuelve a intentar.");
+    } finally {
       setIsPending(false);
-      return;
     }
-
-    await supabase.auth.signOut();
-    router.replace("/login?passwordReset=1");
-    router.refresh();
   };
 
   return (
@@ -86,13 +123,22 @@ export function PasswordResetForm() {
         </p>
       </CardHeader>
       <CardContent className="space-y-5">
-        {!isReady ? (
-          <div className="rounded-md border border-primary/20 bg-secondary p-3 text-sm text-dark-blue">
-            Este enlace no es válido o expiró. Solicita uno nuevo para continuar.
+        {isSaved ? (
+          <div role="status" className="space-y-3 rounded-md border border-primary/20 bg-secondary p-3 text-sm text-dark-blue">
+            <p>Tu contraseña se actualizó correctamente.</p>
+            {message ? <p>{message}</p> : null}
+            <Link href="/login" className="font-semibold underline">Volver a iniciar sesión</Link>
+          </div>
+        ) : isChecking ? (
+          <p role="status" className="text-sm text-muted-foreground">Comprobando el enlace de recuperación…</p>
+        ) : !isReady ? (
+          <div role="alert" className="rounded-md border border-primary/20 bg-secondary p-3 text-sm text-dark-blue">
+            <p>Este enlace no es válido o expiró. Solicita uno nuevo para continuar.</p>
+            <p className="mt-2">Si lo abriste en otro navegador o dispositivo, vuelve al navegador donde solicitaste el cambio.</p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
-            {message ? <p className="text-sm text-destructive">{message}</p> : null}
+            {message ? <p role="alert" className="text-sm text-destructive">{message}</p> : null}
             <div>
               <Label htmlFor="new-password">Nueva contraseña</Label>
               <Input
@@ -100,7 +146,7 @@ export function PasswordResetForm() {
                 name="password"
                 type="password"
                 className="mt-2"
-                autoComplete="off"
+                autoComplete="new-password"
                 minLength={8}
                 aria-describedby="new-password-help"
                 required
@@ -116,13 +162,13 @@ export function PasswordResetForm() {
                 name="confirmPassword"
                 type="password"
                 className="mt-2"
-                autoComplete="off"
+                autoComplete="new-password"
                 minLength={8}
                 required
               />
             </div>
-            <Button type="submit" className="w-full" size="lg" disabled={isPending}>
-              Guardar nueva contraseña
+            <Button type="submit" className="w-full" size="lg" disabled={isPending} aria-busy={isPending}>
+              {isPending ? "Guardando contraseña…" : "Guardar nueva contraseña"}
             </Button>
           </form>
         )}

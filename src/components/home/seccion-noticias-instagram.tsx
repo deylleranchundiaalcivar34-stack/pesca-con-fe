@@ -1,9 +1,11 @@
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { ExternalLink } from "lucide-react";
 import { SectionHeading } from "@/components/shared/encabezado-seccion";
+import { businessConfig } from "@/data/datos-negocio";
 
 const elfsightWidgetUrl = process.env.INSTAGRAM_FEED_URL?.trim();
-const instagramProfileUrl = "https://www.instagram.com/pesca_con_fe";
+const instagramProfileUrl = businessConfig.social.instagram;
+const instagramUsername = new URL(instagramProfileUrl).pathname.split("/")[1];
 
 const featuredPlaylists = [
   {
@@ -126,7 +128,7 @@ export function InstagramNewsSection() {
                 />
               </span>
               <span className="text-sm font-black uppercase tracking-[0.2em] text-gold">
-                @pesca_con_fe
+                @{instagramUsername}
               </span>
               <span className="mt-3 text-3xl font-black leading-tight sm:text-4xl">
                 Capturas, productos y jornadas de nuestra comunidad

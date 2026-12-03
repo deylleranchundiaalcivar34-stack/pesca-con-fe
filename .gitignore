@@ -16,6 +16,7 @@
 /AGENTS.md
 /CLAUDE.md
 /supabase/migrations/
+/supabase/.temp/
 
 # testing
 /coverage

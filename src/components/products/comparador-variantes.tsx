@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import type { CatalogAttribute, Product } from "@/types/producto";
 import { formatCurrency } from "@/lib/utilidades";
 import { getEffectivePrice, hasActiveOffer } from "@/lib/precios-producto";
@@ -17,7 +17,7 @@ export function VariantComparison({ product, attributes }: VariantComparisonProp
   const visibleAttributes = attributes;
 
   return (
-    <div className="overflow-x-auto">
+    <div className="w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-secondary/65 text-xs font-bold uppercase tracking-wide text-dark-blue">
             <tr>

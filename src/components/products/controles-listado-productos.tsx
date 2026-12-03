@@ -21,7 +21,7 @@ export function ProductSortSelect({
 }) {
   return (
     <Select value={value} onValueChange={(next) => onChange(next as ProductSort)}>
-      <SelectTrigger className="w-52" aria-label="Ordenar productos">
+      <SelectTrigger className="w-52 min-w-0 max-w-full" aria-label="Ordenar productos">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

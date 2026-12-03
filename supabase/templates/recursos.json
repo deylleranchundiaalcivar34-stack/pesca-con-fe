@@ -1,0 +1,16 @@
+{
+  "logo": {
+    "archivo": "public/images/correos/logo-pesca-con-fe.png",
+    "url": "https://res.cloudinary.com/dfzqi72bp/image/upload/v1796301451/pesca-con-fe/correos/logo-pesca-con-fe-a7f53107e11a.png",
+    "ancho": 480,
+    "alto": 235,
+    "bytes": 99336
+  },
+  "onda": {
+    "archivo": "public/images/correos/onda-pesca.gif",
+    "url": "https://res.cloudinary.com/dfzqi72bp/image/upload/v1796301453/pesca-con-fe/correos/onda-pesca-f538bbd9dfb0.gif",
+    "ancho": 560,
+    "alto": 40,
+    "bytes": 26310
+  }
+}

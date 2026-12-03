@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { Building2, CheckCircle2 } from "lucide-react";
 import type { BankAccount } from "@/types/negocio";
 import { cn } from "@/lib/utilidades";

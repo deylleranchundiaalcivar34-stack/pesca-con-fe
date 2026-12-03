@@ -1,6 +1,5 @@
 import type { CatalogPathItem, Product } from "@/types/producto";
-
-const LURE_TECHNIQUE_SLUGS = new Set(["spinning", "casting", "jigging", "trolling"]);
+import { getLureEnvironments, getLureTechniques, type LureEnvironment, type LureTechnique } from "@/lib/clasificacion-senuelos";
 
 function catalogPathStartsWith(
   productPath: CatalogPathItem[],
@@ -19,28 +18,6 @@ function catalogPathStartsWith(
   });
 }
 
-function normalizeTechnique(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, "-");
-}
-
-function productHasTechnique(product: Product, techniqueSlug: string) {
-  const techniqueValues = [
-    product.attributes.tecnica,
-    ...product.variants
-      .filter((variant) => variant.isActive)
-      .map((variant) => variant.attributes.tecnica),
-  ];
-
-  return techniqueValues.some(
-    (value) => typeof value === "string" && normalizeTechnique(value) === techniqueSlug,
-  );
-}
-
 // La ruta guardada sigue siendo la clasificación principal. En Señuelos,
 // las clasificaciones técnicas de primer nivel funcionan además como facetas.
 export function productBelongsToCatalogLanding(
@@ -49,17 +26,19 @@ export function productBelongsToCatalogLanding(
 ) {
   if (!product.isActive) return false;
 
+  if (selectedPath.length === 2 && selectedPath[0]?.slug === "senuelos") {
+    const classification = selectedPath[1].slug;
+    if (["para-rio", "para-mar"].includes(classification)) {
+      return getLureEnvironments(product).includes(classification as LureEnvironment);
+    }
+    if (["spinning", "casting", "jigging", "trolling"].includes(classification)) {
+      return getLureTechniques(product).includes(classification as LureTechnique);
+    }
+  }
+
   if (catalogPathStartsWith(product.catalogPath, selectedPath)) {
     return true;
   }
 
-  if (
-    selectedPath.length !== 2 ||
-    selectedPath[0]?.slug !== "senuelos" ||
-    !LURE_TECHNIQUE_SLUGS.has(selectedPath[1]?.slug)
-  ) {
-    return false;
-  }
-
-  return productHasTechnique(product, selectedPath[1].slug);
+  return false;
 }

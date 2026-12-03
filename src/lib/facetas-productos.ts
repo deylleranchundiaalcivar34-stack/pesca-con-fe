@@ -3,7 +3,7 @@ import type {
   CatalogNode,
   Product,
 } from "@/types/producto";
-import { normalizeSearchText } from "@/lib/busqueda-productos";
+import { getProductCatalogPathKeys, normalizeSearchText } from "@/lib/busqueda-productos";
 import { getProductAttributeValues } from "@/lib/filtros-catalogo";
 import {
   SIZE_VARIANT_ATTRIBUTE_KEY,
@@ -33,8 +33,7 @@ function getProductPath(product: Product) {
 }
 
 function getProductPathKeys(product: Product) {
-  const slugs = getProductPath(product);
-  return slugs.map((_, index) => slugs.slice(0, index + 1).join("/"));
+  return getProductCatalogPathKeys(product);
 }
 
 function productBelongsToCatalogPath(product: Product, catalogPath?: string) {
@@ -209,7 +208,7 @@ export function buildProductAttributeFacets(
     if (isCoveredByCatalogAttribute) continue;
 
     const leaf = product.catalogPath.at(-1);
-    const path = pathKeys.at(-1);
+    const path = getProductPath(product).join("/");
     if (!leaf || !path) continue;
 
     const group = sizeGroups.get(path) ?? {

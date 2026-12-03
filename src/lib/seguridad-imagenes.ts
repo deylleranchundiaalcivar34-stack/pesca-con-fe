@@ -2,7 +2,7 @@ export const MAX_PRODUCT_IMAGE_FILES = 6;
 export const MAX_PRODUCT_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_PRODUCT_IMAGE_BATCH_BYTES = 5 * 1024 * 1024;
 export const MAX_PRODUCT_IMAGE_DIMENSION = 8_000;
-export const MAX_PRODUCT_IMAGES = 20;
+export const MAX_PRODUCT_IMAGES = 25;
 export const MAX_BRAND_IMAGE_FILES = 1;
 export const MAX_BRAND_IMAGE_BYTES = MAX_PRODUCT_IMAGE_BYTES;
 export const MAX_BRAND_IMAGE_DIMENSION = MAX_PRODUCT_IMAGE_DIMENSION;
@@ -13,6 +13,20 @@ const allowedMimeTypes = new Set([
   "image/webp",
   "image/avif",
 ]);
+
+export function validateProductImageCount(savedCount: number, newCount: number) {
+  const total = savedCount + newCount;
+  if (total <= MAX_PRODUCT_IMAGES) return;
+
+  const remaining = Math.max(0, MAX_PRODUCT_IMAGES - savedCount);
+  const nextStep = remaining > 0
+    ? `Puedes agregar ${remaining} ${remaining === 1 ? "foto más" : "fotos más"} en este guardado.`
+    : "Quita alguna foto guardada antes de agregar otra.";
+  throw new Error(
+    `Tienes ${savedCount} ${savedCount === 1 ? "foto guardada" : "fotos guardadas"} y seleccionaste ${newCount} ${newCount === 1 ? "nueva" : "nuevas"} (${total} en total). ` +
+    `El máximo es ${MAX_PRODUCT_IMAGES} fotos por producto. ${nextStep}`,
+  );
+}
 
 function hasBytes(bytes: Uint8Array, expected: number[], offset = 0) {
   return expected.every((value, index) => bytes[offset + index] === value);

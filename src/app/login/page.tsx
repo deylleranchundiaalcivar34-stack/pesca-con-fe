@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { ShieldCheck } from "lucide-react";
 import { PublicShell } from "@/components/layout/contenedor-publico";
 import { LoginPanel } from "@/components/shared/panel-inicio-sesion";
+import { isGoogleAuthEnabled } from "@/lib/supabase/proveedores-auth";
+import { getAuthDestination } from "@/lib/autenticacion";
 
 export const metadata: Metadata = {
   title: "Ingresar",
@@ -22,17 +24,7 @@ function getStringParam(value: string | string[] | undefined) {
 }
 
 function getSafeRedirect(value: string | string[] | undefined) {
-  const redirect = getStringParam(value);
-
-  if (
-    redirect === "/checkout" ||
-    redirect === "/preguntas-frecuentes#hacer-pregunta" ||
-    redirect?.startsWith("/admin")
-  ) {
-    return redirect;
-  }
-
-  return "/";
+  return getAuthDestination(getStringParam(value), "/");
 }
 
 function getAccessMessage(redirectTo: string) {
@@ -62,6 +54,7 @@ export default async function LoginPage({
   const error = getStringParam(params.error);
   const mode = getMode(params.mode);
   const redirectTo = getSafeRedirect(params.redirect);
+  const googleEnabled = await isGoogleAuthEnabled();
 
   return (
     <PublicShell>
@@ -99,6 +92,7 @@ export default async function LoginPage({
 
           <div className="flex items-center justify-center p-5 sm:p-8">
             <LoginPanel
+              googleEnabled={googleEnabled}
               key={`${mode}-${confirmed ? "confirmed" : "pending"}-${passwordReset ? "password-reset" : "none"}-${error ?? "none"}-${redirectTo}`}
               accessMessage={
                 passwordReset

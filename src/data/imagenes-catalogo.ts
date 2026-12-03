@@ -45,9 +45,9 @@ const catalogBanners: Record<string, CatalogBanner> = {
     src: "/images/catalogo/banner_nuevo_cana.webp",
     alt: "Banner de Canas Casting",
   },
-  "canas/popping": {
+  "canas/jigging": {
     src: "/images/catalogo/banner_nuevo_cana.webp",
-    alt: "Banner de Canas Popping",
+    alt: "Banner de Cañas Jigging",
   },
   "canas/spinning": {
     src: "/images/catalogo/banner_nuevo_cana.webp",

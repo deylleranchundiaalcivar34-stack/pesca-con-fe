@@ -1,11 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
+import { startTransition, useActionState, useEffect, useMemo, useRef, useState } from "react";
+import Image from "@/components/shared/imagen-optimizada";
 import { ArrowDown, ArrowUp, ImagePlus, LoaderCircle, Plus, Save, Star, Trash2, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
-import { useFormStatus } from "react-dom";
 import { toast } from "sonner";
 import {
   deleteProductImage,
@@ -27,8 +26,11 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { validateColorImageSelection } from "@/lib/imagenes-producto";
 import {
   MAX_PRODUCT_IMAGES,
+  MAX_PRODUCT_IMAGE_FILES,
+  validateProductImageCount,
   validateProductImageFiles,
 } from "@/lib/seguridad-imagenes";
 import {
@@ -41,6 +43,7 @@ import {
   VARIANT_MODE_ATTRIBUTE_KEY,
 } from "@/lib/opciones-producto";
 import { cn, slugify } from "@/lib/utilidades";
+import { getProductFormCatalog } from "@/lib/estructura-catalogo";
 
 const initialProductActionState: ProductActionState = {
   status: "idle",
@@ -176,20 +179,23 @@ export function ProductForm({
   product,
   variants = [],
   categories,
-  catalogNodes,
+  catalogNodes: sourceCatalogNodes,
   brands,
   catalogAttributes,
   initialAttributes,
 }: ProductFormProps) {
   const router = useRouter();
-  const [actionState, formAction] = useActionState(saveProduct, initialProductActionState);
+  const catalogNodes = useMemo(() => getProductFormCatalog(sourceCatalogNodes), [sourceCatalogNodes]);
+  const [actionState, formAction, isSaving] = useActionState(saveProduct, initialProductActionState);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const imageEditorRef = useRef<HTMLDivElement>(null);
   const formErrorRef = useRef<HTMLDivElement>(null);
   const selectedImagePreviewsRef = useRef<SelectedImagePreview[]>([]);
   const isSubmittingFormRef = useRef(false);
   const initialCatalogPathIds = getInitialCatalogPathIds(product, catalogNodes, categories);
   const [initialCatalogPathKey] = useState(() => JSON.stringify(initialCatalogPathIds));
   const [initialVariantsKey] = useState(() => JSON.stringify(variants));
+  const [initialVariantIds] = useState(() => variants.map((variant) => variant.id));
   const [initialVariantMode] = useState(() => getInitialVariantMode(variants));
   const [initialAttributeValuesKey] = useState(() =>
     JSON.stringify(initialAttributes ?? product?.attributes ?? {}),
@@ -248,6 +254,7 @@ export function ProductForm({
   const displayedBaseOptionName =
     baseOptionName?.trim() || DEFAULT_CURRICAN_BASE_OPTION_NAME;
   const usesColorVariants = variantMode === "color" && !isCurrican;
+  const singleImagePerColor = usesColorVariants && categorySlug === "senuelos";
   const usesSizeVariants = variantMode === "size" && !isCurrican;
   const usesCalculatedVariants = usesColorVariants || usesSizeVariants;
   const curricanOptions = isCurrican && productVariants.length > 0;
@@ -379,12 +386,6 @@ export function ProductForm({
     if (actionState.status !== "error") return;
 
     isSubmittingFormRef.current = false;
-    const dataTransfer = new DataTransfer();
-    selectedImagePreviewsRef.current.forEach((image) =>
-      dataTransfer.items.add(image.file),
-    );
-    if (imageInputRef.current) imageInputRef.current.files = dataTransfer.files;
-
     formErrorRef.current?.focus({ preventScroll: true });
     formErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [actionState]);
@@ -399,11 +400,7 @@ export function ProductForm({
     try {
       await validateProductImageFiles(nextFiles);
 
-      if ((product?.images.length ?? 0) + nextFiles.length > MAX_PRODUCT_IMAGES) {
-        throw new Error(
-          `Un producto puede conservar como máximo ${MAX_PRODUCT_IMAGES} imágenes.`,
-        );
-      }
+      validateProductImageCount(product?.images.length ?? 0, nextFiles.length);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "No se pudieron validar las imágenes.";
@@ -412,7 +409,7 @@ export function ProductForm({
       return;
     }
 
-    const defaultColorVariant = usesColorVariants ? productVariants[0] : undefined;
+    const defaultColorVariant = usesColorVariants && productVariants.length === 1 ? productVariants[0] : undefined;
     const previews = imageFiles.map((file, index) => ({
       id: `${file.name}-${file.lastModified}-${Date.now()}-${index}`,
       file,
@@ -529,11 +526,39 @@ export function ProductForm({
 
   return (
     <form
-      action={formAction}
       autoComplete="off"
-      onSubmitCapture={() => {
+      onSubmit={(event) => {
+        // El envío manual evita que un rechazo de validación reinicie los
+        // campos no controlados. El estado y los archivos permanecen intactos.
+        event.preventDefault();
+        if (isSubmittingFormRef.current) return;
+        try {
+          validateProductImageCount(product?.images.length ?? 0, selectedImagePreviews.length);
+          if (singleImagePerColor) {
+            const saved = (product?.images ?? []).map((image) => {
+              const variantId = existingImageVariants[image.id] ?? image.variantId;
+              const variant = productVariants.find((item) => item.id === variantId);
+              return { id: image.id, variantId, color: variantId ? variant?.attributes.color || variant?.name || image.color : undefined };
+            });
+            validateColorImageSelection(saved, selectedImagePreviews);
+            for (const image of saved) {
+              if (image.variantId && existingImageVariants[image.id] !== undefined) {
+                validateColorImageSelection(saved.filter((other) => other.id !== image.id), [image]);
+              }
+            }
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Revisa las fotos y los colores seleccionados.";
+          setImageError(message);
+          toast.error(message);
+          imageEditorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          return;
+        }
+        const formData = new FormData(event.currentTarget);
         isSubmittingFormRef.current = true;
+        startTransition(() => formAction(formData));
       }}
+      aria-busy={isSaving}
       className="grid w-full max-w-full min-w-0 grid-cols-1 gap-6 overflow-x-hidden xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]"
     >
       <input type="hidden" name="productId" value={product?.id ?? actionState.productId ?? ""} />
@@ -556,6 +581,7 @@ export function ProductForm({
         value={mainSelectedImageIndex >= 0 ? String(mainSelectedImageIndex) : ""}
       />
       <input type="hidden" name="variants" value={JSON.stringify(productVariants)} />
+      <input type="hidden" name="removedVariantIds" value={JSON.stringify(initialVariantIds.filter((id) => !productVariants.some((variant) => variant.id === id)))} />
       <input type="hidden" name="attributes" value={serializedAttributes} />
       <input type="hidden" name="newImageColors" value={JSON.stringify(selectedImagePreviews.map((image) => image.color))} />
       <input type="hidden" name="newImageVariantIds" value={JSON.stringify(selectedImagePreviews.map((image) => image.variantId))} />
@@ -585,6 +611,7 @@ export function ProductForm({
                   : "No se completó el guardado"}
               </p>
               <p className="mt-1 leading-6">{actionState.message}</p>
+              <p className="mt-2">Tus datos e imágenes seleccionadas se conservan. Corrige el campo indicado y vuelve a guardar.</p>
               {actionState.productId && !product ? (
                 <p className="mt-2">Corrige el error y vuelve a guardar. Se completará este mismo producto sin crear otro.</p>
               ) : null}
@@ -1385,7 +1412,9 @@ export function ProductForm({
                               ? "Color activo"
                               : "Opción activa"}
                         </span>
-                        <span className="text-xs text-muted-foreground">Disponible para mostrar y vender.</span>
+                        <span className="text-xs text-muted-foreground">
+                          {singleImagePerColor ? "Al apagarlo, el color y su foto se ocultan en la tienda y siguen guardados." : "Disponible para mostrar y vender."}
+                        </span>
                       </span>
                       <Switch
                         checked={variant.isActive}
@@ -1446,16 +1475,24 @@ export function ProductForm({
                 }
               />
             </div>
-            <ProductSubmitButton mode={actionState.productId ? "edit" : mode} />
+            <ProductSubmitButton mode={actionState.productId ? "edit" : mode} pending={isSaving} />
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Imagenes</CardTitle>
+            <CardTitle>Imágenes</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
+            <div ref={imageEditorRef} className="scroll-mt-24 space-y-4">
+              <div className="rounded-lg border border-border bg-secondary px-3 py-2 text-sm">
+                <p className="font-semibold text-dark-blue" aria-live="polite">
+                  {(product?.images.length ?? 0) + selectedImagePreviews.length} de {MAX_PRODUCT_IMAGES} fotos
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {product?.images.length ?? 0} guardadas · {selectedImagePreviews.length} nuevas sin guardar · {Math.max(0, MAX_PRODUCT_IMAGES - (product?.images.length ?? 0) - selectedImagePreviews.length)} espacios disponibles
+                </p>
+              </div>
               <label
                 htmlFor="images"
                 onDragEnter={(event) => {
@@ -1481,9 +1518,9 @@ export function ProductForm({
                 )}
               >
                 <ImagePlus className="size-8 text-primary" aria-hidden="true" />
-                <span className="mt-2 font-semibold text-dark-blue">Subir imagenes</span>
+                <span className="mt-2 font-semibold text-dark-blue">Subir imágenes</span>
                 <span className="mt-1 text-sm text-muted-foreground">
-                  JPEG, PNG, WebP o AVIF. Hasta 6 por carga, 4 MB cada una, 5 MB por lote y {MAX_PRODUCT_IMAGES} guardadas.
+                  JPEG, PNG, WebP o AVIF. Hasta {MAX_PRODUCT_IMAGE_FILES} fotos nuevas por guardado, 4 MB por foto y 5 MB entre todas las nuevas.
                 </span>
                 {selectedImagePreviews.length > 0 ? (
                   <span className="mt-3 rounded-md bg-white px-3 py-1 text-xs font-semibold text-primary">
@@ -1503,6 +1540,10 @@ export function ProductForm({
                 className="sr-only"
                 onChange={(event) => void updateSelectedImages(event.target.files)}
               />
+              <p className="text-xs leading-5 text-muted-foreground">
+                {singleImagePerColor ? "Cada color admite una foto. Las fotos de colores inactivos también aparecen aquí para que puedas administrarlas. " : "El máximo cuenta fotos, no colores. "}
+                Marcar una foto como principal no añade otra. Para subir más de {MAX_PRODUCT_IMAGE_FILES}, guarda y continúa con otro lote.
+              </p>
               {imageError ? (
                 <div
                   role="alert"
@@ -1589,6 +1630,7 @@ export function ProductForm({
                               {productVariants.map((variant) => (
                                 <SelectItem key={variant.id} value={variant.id}>
                                   {variant.attributes.color || variant.name || "Color sin nombre"}
+                                  {singleImagePerColor && product?.images.some((saved) => saved.variantId === variant.id) ? " · Ya tiene foto" : ""}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -1610,6 +1652,11 @@ export function ProductForm({
                         height={270}
                         className="aspect-video w-full rounded-md object-cover"
                       />
+                      {image.variantId && productVariants.some((variant) => variant.id === image.variantId && !variant.isActive) ? (
+                        <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                          Foto guardada · Color desactivado: {image.color || productVariants.find((variant) => variant.id === image.variantId)?.name}. Se oculta en la tienda porque el interruptor «Color activo» está apagado. Actívalo y guarda para volver a mostrarla.
+                        </p>
+                      ) : null}
                       <div className="mt-3 flex items-center justify-between gap-2">
                         <span className="text-sm text-muted-foreground">
                           {image.isMain ? "Principal" : image.alt}
@@ -1732,8 +1779,7 @@ function CatalogPathSelector({
   );
 }
 
-function ProductSubmitButton({ mode }: { mode: ProductFormProps["mode"] }) {
-  const { pending } = useFormStatus();
+function ProductSubmitButton({ mode, pending }: { mode: ProductFormProps["mode"]; pending: boolean }) {
   const idleLabel = mode === "create" ? "Crear producto" : "Guardar cambios";
   const pendingLabel = mode === "create" ? "Creando producto..." : "Guardando cambios...";
 

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {

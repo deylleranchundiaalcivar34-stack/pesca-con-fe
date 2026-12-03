@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { Edit, PackagePlus, Power, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteProductPermanently,
   toggleProductActive,
+  type PermanentProductDeleteResult,
 } from "@/app/admin/productos/acciones";
 import type { Product } from "@/types/producto";
 import { categories } from "@/data/datos-negocio";
@@ -82,6 +83,7 @@ export function AdminProductTable({
   const [brand, setBrand] = useState("all");
   const [stock, setStock] = useState("all");
   const [productToDelete, setProductToDelete] = useState<Product | null>(null);
+  const [deleteResult, setDeleteResult] = useState<PermanentProductDeleteResult | null>(null);
 
   const filtered = useMemo(() => {
     const query = search.toLowerCase().trim();
@@ -140,34 +142,32 @@ export function AdminProductTable({
     });
   };
 
-  const permanentlyDeleteProduct = () => {
+  const permanentlyDeleteProduct = (confirmation: string) => {
     const product = productToDelete;
     if (!product) return;
 
     const formData = new FormData();
     formData.set("id", product.id);
+    formData.set("confirmation", confirmation);
 
+    setDeleteResult(null);
     setProductPending(product.id, true);
 
     startTransition(async () => {
       try {
         const result = await deleteProductPermanently(formData);
+        setDeleteResult(result);
 
         if (result.status === "error") {
-          toast.error(result.message);
           return;
         }
 
         setRows((current) => current.filter((item) => item.id !== product.id));
-        setProductToDelete(null);
-
-        if (result.status === "warning") {
-          toast.warning(result.message);
-        } else {
-          toast.success(result.message);
-        }
       } catch {
-        toast.error("No se pudo completar la eliminación. Intenta nuevamente.");
+        setDeleteResult({
+          status: "error", reason: "unknown",
+          message: "No pudimos confirmar el resultado. Actualiza el listado antes de volver a intentar para comprobar si el producto sigue allí.",
+        });
       } finally {
         setProductPending(product.id, false);
       }
@@ -417,7 +417,10 @@ export function AdminProductTable({
                       size="icon"
                       variant={product.isActive ? "ghost" : "destructive"}
                       disabled={pendingProductIds.includes(product.id) || product.isActive}
-                      onClick={() => setProductToDelete(product)}
+                      onClick={() => {
+                        setDeleteResult(null);
+                        setProductToDelete(product);
+                      }}
                       aria-label={`Eliminar definitivamente ${product.name}`}
                       title={
                         product.isActive
@@ -440,6 +443,7 @@ export function AdminProductTable({
           key={productToDelete.id}
           product={productToDelete}
           pending={pendingProductIds.includes(productToDelete.id)}
+          result={deleteResult}
           onOpenChange={(open) => {
             if (!open) setProductToDelete(null);
           }}

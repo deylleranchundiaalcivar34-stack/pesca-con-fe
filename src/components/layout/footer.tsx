@@ -1,13 +1,15 @@
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { Clock3, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { SiDinersclub, SiDiscover, SiMastercard, SiVisa } from "react-icons/si";
 import { businessConfig } from "@/data/datos-negocio";
+import { legalDocumentLinks } from "@/data/documentos-legales";
 
 const informationLinks = [
   { label: "Quiénes somos", href: "/quienes-somos" },
   { label: "Preguntas frecuentes", href: "/preguntas-frecuentes" },
   { label: "Contacto", href: "/contacto" },
+  ...legalDocumentLinks,
 ] as const;
 
 const categoryLinks = [

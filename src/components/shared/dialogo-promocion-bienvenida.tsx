@@ -1,7 +1,7 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { Check, Sparkles, X } from "lucide-react";
 import { WELCOME_PROMOTION } from "@/lib/promocion-bienvenida";

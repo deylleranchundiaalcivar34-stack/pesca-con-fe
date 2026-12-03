@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
-import { PublicShell } from "@/components/layout/contenedor-publico";
 import { InteractiveProductDetail } from "@/components/products/detalle-producto-interactivo";
 import { VariantComparison } from "@/components/products/comparador-variantes";
-import { RelatedProducts } from "@/components/products/productos-relacionados";
+import { RelatedProductsLoading, RelatedProductsSection } from "@/components/products/seccion-productos-relacionados";
 import { ProductJsonLd } from "@/components/shared/producto-json-ld";
 import { SectionHeading } from "@/components/shared/encabezado-seccion";
 import { YouTubeEmbed } from "@/components/shared/video-youtube";
@@ -13,7 +13,6 @@ import {
   getProductBySlug,
   getCatalogAttributes,
   getProductSlugs,
-  getRelatedProducts,
 } from "@/lib/supabase/data";
 import { SITE_URL } from "@/lib/constantes";
 
@@ -64,13 +63,6 @@ export default async function ProductDetailPage({
 
   if (!product) notFound();
 
-  const related = await getRelatedProducts(product);
-  const closestCatalogNode = product.catalogPath[product.catalogPath.length - 1];
-  const relatedCatalogHref = product.catalogPath.length
-    ? `/productos/${product.catalogPath.map((item) => item.slug).join("/")}`
-    : "/productos";
-  const relatedCatalogLabel =
-    closestCatalogNode?.name || product.subcategory || product.category;
   const variantAttributes = catalogAttributes.filter(
     (attribute) => attribute.catalogNodeId === product.catalogPath[0]?.id,
   );
@@ -80,7 +72,7 @@ export default async function ProductDetailPage({
   const hasProductOptions = product.variants.length > 0;
   const hasVariantComparison = product.variants.length > 1 && supportsVariantComparison;
   const descriptionPanel = (
-    <div className="rounded-xl border border-border bg-secondary p-5 shadow-sm sm:p-6">
+    <div className="min-w-0 rounded-xl border border-border bg-secondary p-5 [overflow-wrap:anywhere] shadow-sm sm:p-6">
       <h2 className="text-2xl font-black text-dark-blue">Descripción</h2>
       <p className="mt-4 whitespace-pre-line text-base leading-8 text-muted-foreground">
         {product.description}
@@ -88,7 +80,7 @@ export default async function ProductDetailPage({
     </div>
   );
   const plainDescriptionPanel = (
-    <div className="rounded-xl border border-border bg-secondary p-5 shadow-sm sm:p-6">
+    <div className="min-w-0 rounded-xl border border-border bg-secondary p-5 [overflow-wrap:anywhere] shadow-sm sm:p-6">
       <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Detalles del producto</p>
       <h2 className="mt-3 text-3xl font-black text-dark-blue">Descripción</h2>
       <p className="mt-5 whitespace-pre-line text-base leading-8 text-muted-foreground">
@@ -97,7 +89,7 @@ export default async function ProductDetailPage({
     </div>
   );
   const constructionPanel = (
-    <div className="rounded-xl border border-border bg-secondary p-5 shadow-sm sm:p-6">
+    <div className="min-w-0 rounded-xl border border-border bg-secondary p-5 [overflow-wrap:anywhere] shadow-sm sm:p-6">
       <h2 className="text-2xl font-black text-dark-blue">
         {hasProductOptions ? "Construcción y materiales" : "Especificaciones"}
       </h2>
@@ -106,7 +98,7 @@ export default async function ProductDetailPage({
           {product.features.map((feature) => (
             <li key={feature} className="flex gap-3">
               <span className="mt-2 size-1.5 shrink-0 rounded-full bg-gold" />
-              <span className="leading-6">{feature}</span>
+              <span className="min-w-0 leading-6">{feature}</span>
             </li>
           ))}
         </ul>
@@ -120,8 +112,9 @@ export default async function ProductDetailPage({
     </div>
   );
 
+  // Esta raíz visible es el destino de navegación; no incluye el pie de página.
   return (
-    <PublicShell>
+    <div className="public-page-canvas min-h-[calc(100svh-4rem)] min-w-0" tabIndex={-1}>
       <ProductJsonLd product={product} />
 
       <nav className="border-b border-border bg-white py-4" aria-label="Migas de pan">
@@ -155,8 +148,8 @@ export default async function ProductDetailPage({
       </nav>
 
       <section className="bg-white pb-10 pt-5 sm:pb-12 sm:pt-6">
-        <div className="mx-auto grid max-w-[1600px] gap-6 px-4 sm:px-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(460px,0.9fr)] lg:items-start lg:gap-8 lg:px-8">
-          <InteractiveProductDetail product={product} variantAttributes={variantAttributes} />
+        <div className="mx-auto grid w-full min-w-0 max-w-[1600px] grid-cols-1 gap-5 px-4 sm:gap-6 sm:px-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.9fr)] lg:items-start lg:gap-8 lg:px-8">
+          <InteractiveProductDetail key={product.id} product={product} variantAttributes={variantAttributes} />
         </div>
       </section>
 
@@ -164,8 +157,8 @@ export default async function ProductDetailPage({
         {hasVariantComparison ? (
           <div className="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
             {descriptionPanel}
-            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.75fr)]">
-              <div id="comparar-especificaciones" className="scroll-mt-28 overflow-hidden rounded-xl border border-border bg-secondary shadow-sm">
+            <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.75fr)]">
+              <div id="comparar-especificaciones" className="min-w-0 scroll-mt-28 overflow-hidden rounded-xl border border-border bg-secondary shadow-sm">
                 <div className="border-b border-border px-5 py-4 sm:px-6">
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-gold">Opciones disponibles</p>
                   <h2 className="mt-1 text-lg font-black text-dark-blue">Comparar especificaciones</h2>
@@ -176,7 +169,7 @@ export default async function ProductDetailPage({
             </div>
           </div>
         ) : (
-          <div className="mx-auto grid max-w-7xl items-start gap-6 px-4 sm:px-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] lg:px-8">
+          <div className="mx-auto grid min-w-0 max-w-7xl grid-cols-1 items-start gap-6 px-4 sm:px-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] lg:px-8">
             {plainDescriptionPanel}
             {constructionPanel}
           </div>
@@ -199,23 +192,9 @@ export default async function ProductDetailPage({
         </section>
       ) : null}
 
-      {related.length ? (
-        <section className="bg-white py-14 sm:py-16">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <SectionHeading
-              title="También puede interesarte"
-              description="Productos de la misma rama del catálogo, priorizados desde la clasificación más cercana."
-            />
-            <div className="mt-8">
-              <RelatedProducts
-                products={related}
-                viewMoreHref={relatedCatalogHref}
-                viewMoreLabel={relatedCatalogLabel}
-              />
-            </div>
-          </div>
-        </section>
-      ) : null}
-    </PublicShell>
+      <Suspense fallback={<RelatedProductsLoading />}>
+        <RelatedProductsSection product={product} />
+      </Suspense>
+    </div>
   );
 }

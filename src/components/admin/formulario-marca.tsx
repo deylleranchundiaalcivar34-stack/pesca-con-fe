@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { useActionState, useEffect, useRef, useState } from "react";
 import {
   ImagePlus,

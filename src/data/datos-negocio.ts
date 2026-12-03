@@ -20,7 +20,7 @@ export const businessConfig: BusinessConfig = {
   email: "pescaconfe@gmail.com",
   social: {
     facebook: "https://www.facebook.com/share/1DgLKz6Qez/?mibextid=wwXIfr",
-    instagram: "https://www.instagram.com/pesca_con_fe",
+    instagram: "https://www.instagram.com/pescaconfe1",
     tiktok: "https://www.tiktok.com/@pescaconfe1",
     youtube: "https://www.youtube.com/@pescaconfe1/featured",
     whatsapp: "https://wa.me/message/3VVYXYKPQKUQP1",
@@ -53,7 +53,7 @@ export const categories: ProductCategory[] = [
     description: "Cañas para río, mar, trolling y aventura amazónica.",
     image: "/images/categorias/canas.webp",
     subcategories: [
-      { name: "Popping", slug: "popping" },
+      { name: "Jigging", slug: "jigging" },
       { name: "Spinning", slug: "spinning" },
       { name: "Casting", slug: "casting" },
       { name: "Trolling / Convencional", slug: "trolling-convencional" },
@@ -128,9 +128,11 @@ export const categories: ProductCategory[] = [
     description: "Señuelos seleccionados para río, mar y pesca con jigs.",
     image: "/images/categorias/senuelos.webp",
     subcategories: [
-      { name: "Para río", slug: "para-rio" },
-      { name: "Para mar", slug: "para-mar" },
-      { name: "Jigs", slug: "jigs" },
+      { name: "Spinning", slug: "spinning" },
+      { name: "Casting", slug: "casting" },
+      { name: "Jigging", slug: "jigging" },
+      { name: "Trolling", slug: "trolling" },
+      { name: "Accesorios para señuelos", slug: "accesorios-para-senuelos" },
     ],
   },
 ];

@@ -9,7 +9,7 @@ const contentSecurityPolicy = [
   "frame-ancestors 'none'",
   `script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""} https://cdn.payphonetodoesposible.com https://*.payphonetodoesposible.com https://hcaptcha.com https://*.hcaptcha.com`,
   "style-src 'self' 'unsafe-inline' https://cdn.payphonetodoesposible.com https://hcaptcha.com https://*.hcaptcha.com",
-  "img-src 'self' data: blob: https://res.cloudinary.com https://hcaptcha.com https://*.hcaptcha.com",
+  "img-src 'self' data: blob: https://res.cloudinary.com https://*.googleusercontent.com https://hcaptcha.com https://*.hcaptcha.com",
   "font-src 'self' data:",
   "media-src 'self' https://res.cloudinary.com",
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.payphonetodoesposible.com https://hcaptcha.com https://*.hcaptcha.com",

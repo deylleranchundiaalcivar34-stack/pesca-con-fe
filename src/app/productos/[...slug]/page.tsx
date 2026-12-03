@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { ChevronRight } from "lucide-react";
@@ -52,6 +52,9 @@ export async function generateMetadata({
 // Landing del catálogo: contenido principal y clasificaciones en una sola cabecera.
 export default async function CatalogLandingPage({ params }: CatalogLandingPageProps) {
   const { slug } = await params;
+  if (slug[0] === "canas" && slug[1] === "popping") {
+    permanentRedirect(`/productos/${["canas", "jigging", ...slug.slice(2)].join("/")}`);
+  }
   const [landing, catalogAttributes, catalogNodes] = await Promise.all([
     getCatalogLanding(slug),
     getCatalogAttributes(),
@@ -68,8 +71,10 @@ export default async function CatalogLandingPage({ params }: CatalogLandingPageP
   }
 
   const description =
-    landing.content.shortDescription ||
-    `Descubre nuestra seleccion de ${landing.node.name.toLowerCase()} para tu proxima jornada de pesca.`;
+    slug.length === 1 && slug[0] === "canas"
+      ? "Descubre nuestra selección de cañas para tu próxima jornada de pesca."
+      : landing.content.shortDescription ||
+        `Descubre nuestra seleccion de ${landing.node.name.toLowerCase()} para tu proxima jornada de pesca.`;
   const catalogBanner = getCatalogBanner(slug);
   const backgroundImage = catalogBanner?.src ?? landing.content.image;
   const backgroundAlt = catalogBanner?.alt ?? landing.content.imageAlt ?? "";

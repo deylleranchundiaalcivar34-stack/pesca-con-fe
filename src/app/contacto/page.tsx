@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { Mail, MapPin, Phone } from "lucide-react";
 import { PublicShell } from "@/components/layout/contenedor-publico";
 import { Button } from "@/components/ui/button";

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { brandLogos } from "@/data/datos-negocio";
 import { cn } from "@/lib/utilidades";
 

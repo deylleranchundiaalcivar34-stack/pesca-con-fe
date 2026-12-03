@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Tags,
+  UsersRound,
 } from "lucide-react";
 import { logout } from "@/app/auth/acciones";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ const adminLinks: Array<{
   { href: "/admin/marcas", label: "Marcas", icon: Tags, permission: "catalog.write" },
   { href: "/admin/pedidos", label: "Pedidos", icon: ShoppingBag, permission: "orders.read" },
   { href: "/admin/inventario", label: "Exportar inventario", icon: FileSpreadsheet, permission: "inventory.export" },
+  { href: "/admin/accesos", label: "Accesos y actividad", icon: UsersRound, permission: "admin.access" },
   { href: "/admin/seguridad", label: "Seguridad", icon: ShieldCheck, permission: "admin.access" },
 ];
 

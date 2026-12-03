@@ -454,13 +454,13 @@ export function CheckoutForm({
     <form
       onSubmit={handleSubmit(onSubmit, onInvalid)}
       autoComplete="off"
-      className="grid gap-8 lg:grid-cols-[1fr_390px]"
+      className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_390px]"
     >
       <input type="hidden" {...register("addressId")} />
       <input type="hidden" {...register("fullName")} />
       <input type="hidden" {...register("phone")} />
       <input type="hidden" {...register("email")} />
-      <div className="space-y-6">
+      <div className="min-w-0 space-y-6">
         <Card>
           <CardHeader>
             <CardTitle>Modalidad de entrega</CardTitle>
@@ -853,7 +853,7 @@ export function CheckoutForm({
         </Card>
       </div>
 
-      <aside className="lg:self-start">
+      <aside className="min-w-0 lg:self-start">
         <Card>
           <CardHeader>
             <CardTitle>Resumen del pedido</CardTitle>
@@ -862,7 +862,7 @@ export function CheckoutForm({
             <div className="space-y-3">
               {visibleItems.map((item) => (
                 <div key={item.lineId ?? `${item.product.id}:base`} className="flex justify-between gap-4 text-sm">
-                  <span className="text-muted-foreground">
+                  <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
                     {item.product.name}
                     {item.variant
                       ? ` · ${item.variant.name}`
@@ -871,7 +871,7 @@ export function CheckoutForm({
                         : ""}{" "}
                     x{item.quantity}
                   </span>
-                  <span className="font-semibold">
+                  <span className="shrink-0 font-semibold">
                     {formatCurrency(getEffectivePrice(item.variant ?? item.product) * item.quantity)}
                   </span>
                 </div>

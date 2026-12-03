@@ -6,7 +6,7 @@ import { Footer } from "./footer";
 import { Header } from "./header";
 
 // Envuelve paginas publicas sin leer cookies para mantener un shell cacheable.
-export function PublicShell({ children }: { children: ReactNode }) {
+export function PublicShell({ children, showWelcomePromotion = true }: { children: ReactNode; showWelcomePromotion?: boolean }) {
   return (
     <>
       <PublicImageProtection />
@@ -14,7 +14,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
       <main className="public-page-canvas flex-1 bg-secondary pt-16">{children}</main>
       <Footer />
       <FloatingWhatsAppHelp />
-      <WelcomePromotionPopup />
+      {showWelcomePromotion ? <WelcomePromotionPopup /> : null}
     </>
   );
 }

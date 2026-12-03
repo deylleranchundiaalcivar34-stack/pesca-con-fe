@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { LogOut, MapPin, PackageSearch, UserRound } from "lucide-react";
+import { LogOut, MapPin, PackageSearch, ShieldCheck, UserRound } from "lucide-react";
+import { AccountAdminAccess } from "./acceso-administrativo";
 import { logout } from "@/app/auth/acciones";
 import { PublicShell } from "@/components/layout/contenedor-publico";
 import { AddressBook } from "@/components/profile/libreta-direcciones";
 import { ProfileForm } from "@/components/profile/formulario-perfil";
+import { AccountAvatar } from "@/components/profile/avatar-cuenta";
 import { StatusBadge } from "@/components/shared/insignia-estado";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -28,10 +30,13 @@ export const metadata: Metadata = {
 
 type AccountSearchParams = {
   seccion?: string | string[];
+  resultado?: string;
+  correo?: string;
 };
 
 const accountLinks = [
   { href: "/mi-cuenta?seccion=perfil", label: "Mi perfil", icon: UserRound, key: "perfil" },
+  { href: "/mi-cuenta?seccion=acceso", label: "Acceso administrativo", icon: ShieldCheck, key: "acceso" },
   {
     href: "/mi-cuenta?seccion=pedidos",
     label: "Mis pedidos",
@@ -64,7 +69,7 @@ function getSection(searchParams: AccountSearchParams) {
     ? searchParams.seccion[0]
     : searchParams.seccion;
 
-  if (value === "perfil" || value === "direcciones") {
+  if (value === "perfil" || value === "direcciones" || value === "acceso") {
     return value;
   }
 
@@ -86,9 +91,11 @@ async function getAccountUser() {
     redirect("/login");
   }
 
-  const profile = await getCustomerProfile(supabase, user.id);
-
-  return getPublicUserSummary(user, profile);
+  const [profile, origin] = await Promise.all([
+    getCustomerProfile(supabase, user.id),
+    supabase.rpc("es_cuenta_google_cliente"),
+  ]);
+  return { ...getPublicUserSummary(user, profile), isGoogleCustomer: origin.error || typeof origin.data !== "boolean" ? true : origin.data };
 }
 
 // Navegacion lateral de las secciones de cuenta.
@@ -102,9 +109,7 @@ function Sidebar({
   return (
     <aside className="lg:sticky lg:top-24 lg:self-start">
       <div className="flex items-center gap-4">
-        <div className="flex size-14 shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-dark-blue">
-          {getInitials(user)}
-        </div>
+        <AccountAvatar src={user.avatarUrl} initials={getInitials(user)} />
         <div className="min-w-0">
           <p className="truncate font-bold text-dark-blue">
             {user.fullName ?? user.email ?? "Mi cuenta"}
@@ -116,7 +121,7 @@ function Sidebar({
       <div className="my-8 h-px bg-border" />
 
       <nav className="grid gap-2" aria-label="Mi cuenta">
-        {accountLinks.map((item) => {
+        {accountLinks.filter((item) => item.key !== "acceso" || !user.isGoogleCustomer).map((item) => {
           const Icon = item.icon;
           const isActive = activeSection === item.key;
 
@@ -233,6 +238,9 @@ export default async function AccountPage({
 }) {
   const [user, params] = await Promise.all([getAccountUser(), searchParams]);
   const activeSection = getSection(params);
+  if (activeSection === "acceso" && user.isGoogleCustomer) {
+    redirect("/mi-cuenta?seccion=perfil");
+  }
   const [orders, addresses] = await Promise.all([
     activeSection === "pedidos" ? getCustomerOrders(user.id) : Promise.resolve([]),
     activeSection === "direcciones"
@@ -245,11 +253,15 @@ export default async function AccountPage({
       <section className="bg-white py-10 sm:py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <h1 className="text-3xl font-black text-dark-blue">Mi cuenta</h1>
+          {params.correo === "confirmado" ? (
+            <p role="status" className="mt-4 rounded-md bg-secondary p-3 text-sm text-dark-blue">Correo confirmado. Tu cuenta está lista para usar.</p>
+          ) : null}
 
           <div className="mt-8 grid gap-8 lg:grid-cols-[240px_1fr]">
             <Sidebar activeSection={activeSection} user={user} />
 
             <section>
+              {activeSection === "acceso" ? <AccountAdminAccess userId={user.id} /> : null}
               {activeSection === "pedidos" ? (
                 <>
                   <div className="mb-6">

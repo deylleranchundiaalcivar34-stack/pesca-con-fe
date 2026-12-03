@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPublicClient } from "@/lib/supabase/publico";
 import { createClient } from "@/lib/supabase/server";
 import { productBelongsToCatalogLanding } from "@/lib/productos-por-clasificacion";
+import { normalizeCatalogCategories, normalizeCatalogNavigation, normalizeProductCatalogPath, normalizeRodCatalogText } from "@/lib/estructura-catalogo";
+import { getProductImagesForView } from "@/lib/imagenes-producto";
 import { bankAccounts as fallbackBankAccounts, businessConfig as fallbackBusinessConfig, categories as fallbackCategories } from "@/data/datos-negocio";
 import type { BankAccount, BusinessConfig } from "@/types/negocio";
 import type { Order, OrderItem } from "@/types/pedido";
@@ -280,24 +282,15 @@ function mapProduct(
   row: DbProduct,
   images: ProductImage[] = [],
   variants: ProductVariant[] = [],
+  view: "public" | "admin" = "public",
 ): Product {
-  const activeVariantIds = new Set(
-    variants.filter((variant) => variant.isActive).map((variant) => variant.id),
-  );
-  const visibleImages = images.filter(
-    (image) => !image.variantId || activeVariantIds.has(image.variantId),
-  );
-  const safeImages = visibleImages.length
-    ? visibleImages
-    : [
-        {
-          id: `${row.id}-placeholder`,
-          url: row.imagen_principal ?? placeholderImage,
-          alt: row.imagen_alt ?? row.nombre,
-          isMain: true,
-        },
-      ];
-  const mainImage = safeImages.find((image) => image.isMain) ?? safeImages[0];
+  const safeImages = getProductImagesForView(images, variants, view);
+  const mainImage = safeImages.find((image) => image.isMain) ?? safeImages[0] ?? {
+    url: row.imagen_principal ?? placeholderImage,
+    alt: row.imagen_alt ?? row.nombre,
+  };
+  const catalogPath = normalizeProductCatalogPath(buildCatalogPath(row));
+  const isJiggingRod = catalogPath[0]?.slug === "canas" && catalogPath[1]?.slug === "jigging";
 
   return {
     id: row.id,
@@ -318,10 +311,10 @@ function mapProduct(
         : undefined,
     category: row.categoria,
     categorySlug: row.categoria_slug,
-    subcategory: row.subcategoria ?? "General",
-    subcategorySlug: row.subcategoria_slug ?? "general",
+    subcategory: isJiggingRod ? "Jigging" : row.subcategoria ?? "General",
+    subcategorySlug: isJiggingRod ? "jigging" : row.subcategoria_slug ?? "general",
     catalogNodeId: row.catalogo_nodo_id ?? undefined,
-    catalogPath: buildCatalogPath(row),
+    catalogPath,
     price: toNumber(row.precio),
     offerPrice: row.precio_oferta == null ? undefined : toNumber(row.precio_oferta),
     baseOptionName: row.nombre_opcion_base?.trim() || undefined,
@@ -668,7 +661,7 @@ const getCachedCategories = unstable_cache(
       .eq("activa", true)
       .order("nombre", { ascending: true });
 
-    return categories.map((category) => ({
+    return normalizeCatalogCategories(categories.map((category) => ({
       name: category.nombre,
       slug: category.slug,
       description:
@@ -682,7 +675,7 @@ const getCachedCategories = unstable_cache(
           name: subcategory.nombre,
           slug: subcategory.slug,
         })),
-    }));
+    })));
   },
   ["public-categories"],
   {
@@ -728,7 +721,7 @@ const getCachedCatalogNavigation = unstable_cache(
       }));
     }
 
-    return buildCatalogTree(data as DbCatalogNode[]);
+    return normalizeCatalogNavigation(buildCatalogTree(data as DbCatalogNode[]));
   },
   ["public-catalog-navigation"],
   {
@@ -955,9 +948,11 @@ export async function getCatalogLanding(slugs: string[]): Promise<CatalogLanding
   }
 
   const contentRow = await getCachedCatalogLandingContent(resolved.node.id);
+  const isRenamedRod = slugs[0] === "canas" && slugs[1] === "jigging" && contentRow?.slug === "popping";
+  const normalizeText = (value: string) => isRenamedRod ? normalizeRodCatalogText(value) : value;
   const shortDescription =
-    contentRow?.descripcion_corta?.trim() || resolved.node.description;
-  const title = contentRow?.titulo_landing?.trim() || resolved.node.name;
+    normalizeText(contentRow?.descripcion_corta?.trim() || resolved.node.description);
+  const title = normalizeText(contentRow?.titulo_landing?.trim() || resolved.node.name);
 
   return {
     node: resolved.node,
@@ -969,11 +964,11 @@ export async function getCatalogLanding(slugs: string[]): Promise<CatalogLanding
     content: {
       title,
       shortDescription,
-      technicalContent: contentRow?.contenido_tecnico?.trim() || "",
+      technicalContent: normalizeText(contentRow?.contenido_tecnico?.trim() || ""),
       image: contentRow?.imagen ?? resolved.node.image,
-      imageAlt: contentRow?.imagen_alt?.trim() || title,
-      metaTitle: contentRow?.meta_title?.trim() || title,
-      metaDescription: contentRow?.meta_description?.trim() || shortDescription,
+      imageAlt: normalizeText(contentRow?.imagen_alt?.trim() || title),
+      metaTitle: normalizeText(contentRow?.meta_title?.trim() || title),
+      metaDescription: normalizeText(contentRow?.meta_description?.trim() || shortDescription),
       openGraphImage: contentRow?.open_graph_image ?? contentRow?.imagen ?? resolved.node.image,
       isIndexable: contentRow?.indexable ?? true,
     },
@@ -1034,7 +1029,7 @@ async function getAdminCatalogNodes(): Promise<CatalogNode[]> {
   if (error) throw new Error(error.message);
   if (!data?.length) return [];
 
-  return buildCatalogTree(data as DbCatalogNode[]);
+  return normalizeCatalogNavigation(buildCatalogTree(data as DbCatalogNode[]));
 }
 
 // Devuelve la configuracion comercial usada en checkout y datos estructurados.
@@ -1144,6 +1139,7 @@ export async function getAdminProducts() {
       },
       imagesByProduct.get(row.id),
       variantsByProduct.get(row.id),
+      "admin",
     );
   });
 }

@@ -5,7 +5,9 @@ export type PublicUserSummary = {
   firstName?: string;
   lastName?: string;
   fullName?: string;
+  avatarUrl?: string;
   cedula?: string;
   phone?: string;
   isAdmin?: boolean;
+  isGoogleCustomer?: boolean;
 };

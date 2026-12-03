@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { SITE_URL } from "@/lib/constantes";
 import { getCatalogPaths, getProducts } from "@/lib/supabase/data";
+import { legalDocumentLinks } from "@/data/documentos-legales";
 
 // Genera sitemap dinamico con rutas estaticas y productos activos.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -13,6 +14,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/preguntas-frecuentes",
     "/contacto",
     "/login",
+    ...legalDocumentLinks.map((document) => document.href),
   ].map((route) => ({
     url: `${SITE_URL}${route}`,
     lastModified: new Date(),

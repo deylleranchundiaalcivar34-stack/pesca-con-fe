@@ -1,14 +1,11 @@
 "use client";
 
 import { useEffect, useState, type PointerEvent } from "react";
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import {
-  preventProtectedImageAction,
-  ProductImageWatermark,
-} from "@/components/products/marca-agua-imagen-producto";
+import { preventProtectedImageAction } from "@/components/products/marca-agua-imagen-producto";
 import type { ProductImage } from "@/types/producto";
-import { cn } from "@/lib/utilidades";
+import { getProductImageSelectionStyle } from "@/lib/imagenes-producto";
 
 interface ProductImageLightboxProps {
   images: ProductImage[];
@@ -175,19 +172,16 @@ export function ProductImageLightbox({
 
         <div className="flex min-h-0 flex-1 flex-col gap-3 sm:flex-row sm:gap-5">
           {hasMultipleImages ? (
-            <div className="order-2 flex shrink-0 gap-2 overflow-x-auto p-1 sm:order-1 sm:w-24 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:pr-2">
+            <div className="order-2 flex min-h-0 min-w-0 max-w-full shrink-0 gap-2 overflow-x-auto p-1 sm:order-1 sm:w-24 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:pr-2">
               {images.map((image, index) => (
                 <button
                   key={image.id}
                   type="button"
                   onClick={() => selectImage(index)}
-                  className={cn(
-                    "relative aspect-square w-14 shrink-0 overflow-hidden rounded-md border-2 bg-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-20",
-                    selected.id === image.id
-                      ? "border-primary bg-primary/5"
-                      : "border-border hover:border-primary/60",
-                  )}
+                  className="relative aspect-square w-14 shrink-0 overflow-hidden rounded-md border-2 border-border bg-white transition first:ml-auto last:mr-auto hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-20 sm:self-center sm:first:ml-0 sm:first:mt-auto sm:last:mr-0 sm:last:mb-auto"
+                  style={getProductImageSelectionStyle(selected.id === image.id)}
                   aria-label={`Ver imagen: ${image.alt}`}
+                  aria-pressed={selected.id === image.id}
                 >
                   <Image
                     src={image.url}
@@ -276,7 +270,6 @@ export function ProductImageLightbox({
               </div>
             </div>
             ) : null}
-            <ProductImageWatermark />
           </div>
         </div>
       </div>

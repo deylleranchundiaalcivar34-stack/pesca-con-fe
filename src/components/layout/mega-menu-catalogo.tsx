@@ -17,6 +17,7 @@ const fishingSections: FixedMenuSection[] = [
   { label: "Cañas", href: "/productos/canas", items: [
     { label: "Spinning", href: "/productos/canas/spinning" },
     { label: "Casting", href: "/productos/canas/casting" },
+    { label: "Jigging", href: "/productos/canas/jigging" },
     { label: "Trolling / Convencional", href: "/productos/canas/trolling-convencional" },
   ] },
   { label: "Carretes", href: "/productos/carretes", items: [

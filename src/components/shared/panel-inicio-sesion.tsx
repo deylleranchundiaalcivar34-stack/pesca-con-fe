@@ -3,8 +3,9 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
 import Link from "next/link";
+import Image from "@/components/shared/imagen-optimizada";
 import { useRouter } from "next/navigation";
-import { LockKeyhole, UserPlus } from "lucide-react";
+import { Circle, CircleCheck, LoaderCircle, LockKeyhole, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,15 +13,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { HCaptchaControl, isHCaptchaConfigured } from "@/components/shared/captcha-hcaptcha";
 import { notifyPublicSessionChange } from "@/lib/sesion-publica";
-import { getPasswordValidationError, passwordPolicyHint } from "@/lib/seguridad-contrasena";
+import { getPasswordValidationError, minimumPasswordLength, passwordRequirements } from "@/lib/seguridad-contrasena";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utilidades";
 import { getPublicUserSummary } from "@/lib/usuario";
+import { getAuthCallbackUrl } from "@/lib/autenticacion";
+import googleButtonStyles from "./boton-google.module.css";
 
 type LoginPanelProps = {
   accessMessage?: string;
   confirmed?: boolean;
   error?: string;
+  googleEnabled?: boolean;
   mode?: "login" | "register";
   redirectTo?: string;
 };
@@ -28,10 +32,26 @@ type LoginPanelProps = {
 type StatusTone = "info" | "error";
 
 // Traduce errores tecnicos de Supabase a mensajes claros para el cliente.
-function getAuthErrorMessage(message?: string) {
+function getAuthErrorMessage(message?: string, code?: string) {
   if (!message) return "No pudimos completar la solicitud.";
 
   const normalized = message.toLowerCase();
+
+  if (code === "email_address_not_authorized" || normalized.includes("email address not authorized")) {
+    return "El correo de confirmación no pudo enviarse. El envío de correos de la tienda requiere configuración. Contacta a Pesca Con Fe.";
+  }
+
+  if (code === "over_email_send_rate_limit" || normalized.includes("email rate limit")) {
+    return "Se alcanzó el límite temporal de correos. Espera un momento antes de volver a intentar.";
+  }
+
+  if (code === "captcha_failed" || normalized.includes("captcha")) {
+    return "No pudimos validar la verificación de seguridad. Vuelve a completarla e inténtalo otra vez.";
+  }
+
+  if (normalized.includes("error sending confirmation email")) {
+    return "No pudimos enviar el correo de confirmación. Intenta más tarde o contacta a Pesca Con Fe.";
+  }
 
   if (normalized.includes("invalid login credentials")) {
     return "Correo o contraseña incorrectos.";
@@ -50,7 +70,7 @@ function getAuthErrorMessage(message?: string) {
   }
 
   if (normalized.includes("database error saving new user")) {
-    return "No pudimos crear la cuenta. Intenta nuevamente.";
+    return "No pudimos guardar tu cuenta por un problema del servicio. Tus datos siguen en el formulario. Contacta a Pesca Con Fe si el problema continúa.";
   }
 
   return "No pudimos completar la solicitud. Revisa los datos e intenta nuevamente.";
@@ -64,6 +84,14 @@ function getRouteErrorMessage(error?: string) {
 
   if (error === "unauthorized") {
     return "Tu cuenta no tiene acceso administrativo.";
+  }
+
+  if (error === "google") {
+    return "No pudimos completar el acceso con Google. Vuelve a intentarlo o ingresa con tu correo y contraseña.";
+  }
+
+  if (error === "confirmacion") {
+    return "No pudimos completar la confirmación. Abre el enlace más reciente en el navegador donde creaste tu cuenta. Si ya confirmaste tu correo, puedes iniciar sesión.";
   }
 
   return null;
@@ -83,15 +111,26 @@ export function LoginPanel({
   accessMessage,
   confirmed = false,
   error,
+  googleEnabled = false,
   mode = "login",
   redirectTo = "/",
 }: LoginPanelProps) {
   const router = useRouter();
   const [isPending, setIsPending] = useState(false);
+  const [isGooglePending, setIsGooglePending] = useState(false);
   const [loginCaptchaToken, setLoginCaptchaToken] = useState<string | null>(null);
   const [registerCaptchaToken, setRegisterCaptchaToken] = useState<string | null>(null);
   const [loginCaptchaVersion, setLoginCaptchaVersion] = useState(0);
   const [registerCaptchaVersion, setRegisterCaptchaVersion] = useState(0);
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [registerConfirmation, setRegisterConfirmation] = useState("");
+  const [hasAcceptedTerms, setHasAcceptedTerms] = useState(false);
+  const registerRequirements = passwordRequirements.map(({ label, accepts }) => ({
+    label,
+    met: accepts(registerPassword),
+  }));
+  const passwordsMatch = registerPassword !== "" && registerPassword === registerConfirmation;
+  const canRegister = hasAcceptedTerms && passwordsMatch && registerRequirements.every(({ met }) => met);
   const routeErrorMessage = getRouteErrorMessage(error);
   const initialStatusMessage = confirmed
     ? ["Correo confirmado. Ya puedes iniciar sesión.", accessMessage]
@@ -112,6 +151,36 @@ export function LoginPanel({
   const redirectQuery =
     redirectTo === "/" ? "" : `&redirect=${encodeURIComponent(redirectTo)}`;
   const captchaIsRequired = isHCaptchaConfigured();
+
+  const handleGoogleLogin = async () => {
+    setIsPending(true);
+    setIsGooglePending(true);
+    setStatusMessage(null);
+    const { supabase, error: configError } = getSupabaseClientOrMessage();
+    if (!supabase) {
+      setIsPending(false);
+      setIsGooglePending(false);
+      showStatus(configError);
+      return;
+    }
+    try {
+      const { error: googleError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: getAuthCallbackUrl(window.location.origin, redirectTo, true),
+        },
+      });
+      if (googleError) {
+        showStatus("No pudimos iniciar el acceso con Google. Intenta nuevamente o usa tu correo y contraseña.");
+        setIsPending(false);
+        setIsGooglePending(false);
+      }
+    } catch {
+      showStatus("No pudimos conectar con Google. Revisa tu conexión e inténtalo otra vez.");
+      setIsPending(false);
+      setIsGooglePending(false);
+    }
+  };
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -136,11 +205,11 @@ export function LoginPanel({
       return;
     }
 
-    const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+    const response = await supabase.auth.signInWithPassword({
       email,
       password,
       options: { captchaToken: loginCaptchaToken ?? undefined },
-    });
+    }).catch(() => null);
 
     if (captchaIsRequired) {
       setLoginCaptchaToken(null);
@@ -148,8 +217,13 @@ export function LoginPanel({
     }
     setIsPending(false);
 
+    if (!response) {
+      showStatus("No pudimos conectar para iniciar sesión. Tus datos siguen en el formulario. Revisa tu conexión e inténtalo nuevamente.");
+      return;
+    }
+    const { data: signInData, error: signInError } = response;
     if (signInError) {
-      showStatus(getAuthErrorMessage(signInError.message));
+      showStatus(getAuthErrorMessage(signInError.message, signInError.code));
       return;
     }
 
@@ -180,6 +254,12 @@ export function LoginPanel({
       return;
     }
 
+    if (formData.get("acceptedTerms") !== "accepted") {
+      setIsPending(false);
+      showStatus("Acepta los términos y condiciones de Pesca Con Fe para crear tu cuenta.");
+      return;
+    }
+
     if (captchaIsRequired && !registerCaptchaToken) {
       setIsPending(false);
       showStatus("Completa la verificacion de seguridad para continuar.");
@@ -207,19 +287,19 @@ export function LoginPanel({
       return;
     }
 
-    const { error: signUpError } = await supabase.auth.signUp({
+    const response = await supabase.auth.signUp({
       email,
       password,
       options: {
         captchaToken: registerCaptchaToken ?? undefined,
-        emailRedirectTo: `${window.location.origin}/login?confirmed=1${redirectQuery}`,
+        emailRedirectTo: getAuthCallbackUrl(window.location.origin, redirectTo),
         data: {
           first_name: firstName,
           last_name: lastName,
           full_name: `${firstName} ${lastName}`.trim(),
         },
       },
-    });
+    }).catch(() => null);
 
     if (captchaIsRequired) {
       setRegisterCaptchaToken(null);
@@ -227,17 +307,21 @@ export function LoginPanel({
     }
     setIsPending(false);
 
+    if (!response) {
+      showStatus("No pudimos conectar para crear la cuenta. Tus datos siguen en el formulario. Revisa tu conexión e inténtalo nuevamente.");
+      return;
+    }
+    const { error: signUpError } = response;
     if (signUpError) {
       const normalizedError = signUpError.message.toLowerCase();
       const couldRevealExistingEmail =
-        normalizedError.includes("already") ||
-        normalizedError.includes("registered") ||
-        normalizedError.includes("exists");
+        ["user_already_exists", "email_exists"].includes(signUpError.code ?? "") ||
+        ["user already registered", "user already exists", "email already registered"].includes(normalizedError);
 
       showStatus(
         couldRevealExistingEmail
-          ? "Si el correo puede registrarse, recibirás un mensaje para continuar."
-          : getAuthErrorMessage(signUpError.message),
+          ? "Si el registro se completa, recibirás un enlace para confirmar tu correo. Revisa también la carpeta de correo no deseado."
+          : getAuthErrorMessage(signUpError.message, signUpError.code),
         couldRevealExistingEmail ? "info" : "error",
       );
       return;
@@ -246,7 +330,7 @@ export function LoginPanel({
     // La respuesta es deliberadamente idéntica para un correo nuevo y uno ya
     // registrado, evitando que el formulario funcione como enumerador de cuentas.
     showStatus(
-      "Si el correo puede registrarse, recibirás un mensaje para continuar.",
+      "Si el registro se completa, recibirás un enlace para confirmar tu correo. Revisa también la carpeta de correo no deseado.",
       "info",
     );
   };
@@ -280,8 +364,27 @@ export function LoginPanel({
                   ? "!border-destructive/30 bg-red-50 text-destructive"
                   : "border-primary/20 bg-secondary text-dark-blue",
               )}
+              role={statusTone === "error" ? "alert" : "status"}
             >
               {statusMessage}
+            </div>
+          ) : null}
+
+          {googleEnabled ? (
+            <div className="space-y-4">
+              <button type="button" className={googleButtonStyles.button} disabled={isPending}
+                aria-busy={isGooglePending} onClick={handleGoogleLogin}>
+                <Image src="/images/acceso/google.png" width={20} height={20} alt="" aria-hidden="true" className="size-5 object-contain" />
+                <span>{isGooglePending ? "Conectando con Google…" : "Continuar con Google"}</span>
+                <span className="flex size-5 items-center justify-center" aria-hidden="true">
+                  {isGooglePending ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+                </span>
+              </button>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true">
+                <span className="h-px flex-1 bg-border" />
+                <span>O usa tu correo</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
             </div>
           ) : null}
 
@@ -369,14 +472,23 @@ export function LoginPanel({
                   name="password"
                   type="password"
                   className="mt-2"
-                  autoComplete="off"
-                  minLength={8}
+                  autoComplete="new-password"
+                  minLength={minimumPasswordLength}
+                  onChange={(event) => setRegisterPassword(event.currentTarget.value)}
                   aria-describedby="register-password-help"
                   required
                 />
-                <p id="register-password-help" className="mt-2 text-xs leading-5 text-muted-foreground">
-                  {passwordPolicyHint}
-                </p>
+                <ul id="register-password-help" aria-label="Requisitos de la contraseña" className="mt-3 space-y-1.5 text-xs leading-5">
+                  {registerRequirements.map(({ label, met }) => {
+                    const Icon = met ? CircleCheck : Circle;
+                    return (
+                      <li key={label} className={cn("flex items-center gap-2", met ? "font-medium text-emerald-700" : "text-muted-foreground")}>
+                        <Icon aria-hidden="true" className="size-4 shrink-0" />
+                        <span>{label}<span className="sr-only">{met ? ": cumplido" : ": pendiente"}</span></span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
               <div>
                 <Label htmlFor="register-confirm-password">Confirmar contraseña</Label>
@@ -385,13 +497,44 @@ export function LoginPanel({
                   name="confirmPassword"
                   type="password"
                   className="mt-2"
-                  autoComplete="off"
-                  minLength={8}
+                  autoComplete="new-password"
+                  minLength={minimumPasswordLength}
+                  onChange={(event) => setRegisterConfirmation(event.currentTarget.value)}
+                  aria-invalid={registerConfirmation !== "" && !passwordsMatch}
+                  aria-describedby="register-confirm-password-help"
                   required
                 />
+                <p id="register-confirm-password-help" role="status" className={cn("mt-2 text-xs leading-5 empty:mt-0", passwordsMatch ? "text-emerald-700" : "text-destructive")}>
+                  {registerConfirmation && (passwordsMatch ? "Las contraseñas coinciden." : "Las contraseñas no coinciden.")}
+                </p>
               </div>
               <HCaptchaControl key={registerCaptchaVersion} onTokenChange={setRegisterCaptchaToken} />
-              <Button type="submit" className="w-full" size="lg" disabled={isPending}>
+              <div className="flex items-start gap-3 rounded-md border border-border bg-muted p-3">
+                <input
+                  id="register-accepted-terms"
+                  name="acceptedTerms"
+                  type="checkbox"
+                  value="accepted"
+                  checked={hasAcceptedTerms}
+                  onChange={(event) => setHasAcceptedTerms(event.currentTarget.checked)}
+                  className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  required
+                />
+                <div className="min-w-0">
+                  <Label htmlFor="register-accepted-terms" className="cursor-pointer leading-5">
+                    Acepto los términos y condiciones de Pesca Con Fe.
+                  </Label>
+                  <Link
+                    href="/terminos-y-condiciones"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 block w-fit text-sm font-semibold text-medium-blue underline underline-offset-2"
+                  >
+                    Leer los términos y condiciones <span className="sr-only">(abre en otra pestaña)</span>
+                  </Link>
+                </div>
+              </div>
+              <Button type="submit" className="w-full" size="lg" disabled={isPending || !canRegister}>
                 <UserPlus aria-hidden="true" />
                 Crear cuenta
               </Button>

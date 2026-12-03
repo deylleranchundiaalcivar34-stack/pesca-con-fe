@@ -33,7 +33,7 @@ export function PasswordRecoveryRequestForm() {
 
     if (isHCaptchaConfigured() && !captchaToken) {
       setIsError(true);
-      setMessage("Completa la verificacion de seguridad para continuar.");
+      setMessage("Completa la verificación de seguridad para continuar.");
       setIsPending(false);
       return;
     }
@@ -49,11 +49,6 @@ export function PasswordRecoveryRequestForm() {
         captchaToken: captchaToken ?? undefined,
       });
 
-      if (isHCaptchaConfigured()) {
-        setCaptchaToken(null);
-        setCaptchaVersion((version) => version + 1);
-      }
-
       if (error) {
         setIsError(true);
         setMessage("No pudimos enviar el enlace. Intenta nuevamente en unos minutos.");
@@ -68,6 +63,10 @@ export function PasswordRecoveryRequestForm() {
       setIsError(true);
       setMessage("El servicio no está disponible en este momento. Intenta nuevamente.");
     } finally {
+      if (isHCaptchaConfigured()) {
+        setCaptchaToken(null);
+        setCaptchaVersion((version) => version + 1);
+      }
       setIsPending(false);
     }
   };
@@ -119,8 +118,8 @@ export function PasswordRecoveryRequestForm() {
             />
           </div>
           <HCaptchaControl key={captchaVersion} onTokenChange={setCaptchaToken} />
-          <Button type="submit" className="w-full" size="lg" disabled={isPending}>
-            Enviar enlace de recuperación
+          <Button type="submit" className="w-full" size="lg" disabled={isPending} aria-busy={isPending}>
+            {isPending ? "Enviando enlace…" : "Enviar enlace de recuperación"}
           </Button>
         </form>
         <Button asChild variant="ghost" className="w-full">

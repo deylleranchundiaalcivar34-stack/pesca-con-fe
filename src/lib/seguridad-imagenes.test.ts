@@ -5,7 +5,24 @@ import {
   MAX_PRODUCT_IMAGE_FILES,
   validateBrandImageFiles,
   validateProductImageFiles,
+  validateProductImageCount,
 } from "./seguridad-imagenes";
+
+describe("cantidad total de fotos por producto", () => {
+  it.each([[20, 5], [24, 1], [19, 1]])("permite agregar %s guardadas y %s nuevas sin superar 25", (saved, added) => {
+    expect(() => validateProductImageCount(saved, added)).not.toThrow();
+  });
+
+  it("explica el total y cuántas fotos caben cuando una selección supera el máximo", () => {
+    expect(() => validateProductImageCount(24, 2)).toThrow("24 fotos guardadas");
+    expect(() => validateProductImageCount(24, 2)).toThrow("26 en total");
+    expect(() => validateProductImageCount(24, 2)).toThrow("Puedes agregar 1 foto más");
+  });
+
+  it("indica que se debe quitar una foto si las 25 plazas están ocupadas", () => {
+    expect(() => validateProductImageCount(25, 1)).toThrow("Quita alguna foto guardada");
+  });
+});
 
 describe("validateProductImageFiles", () => {
   it("acepta una imagen PNG cuya firma coincide", async () => {

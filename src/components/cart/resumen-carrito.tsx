@@ -27,8 +27,8 @@ export function CartSummary({
     : 0;
 
   return (
-    <div className="rounded-lg border border-border bg-white p-5 shadow-soft">
-      <div className="flex items-start justify-between gap-4">
+    <div className="min-w-0 rounded-lg border border-border bg-white p-5 shadow-soft">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-primary">
             Revisión
@@ -41,14 +41,14 @@ export function CartSummary({
       </div>
 
       <div className="mt-5 space-y-3 text-sm">
-        <div className="flex justify-between gap-4 text-lg font-bold text-dark-blue">
+        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-lg font-bold text-dark-blue">
           <span>Subtotal</span>
           <span>{formatCurrency(isClient ? subtotal : 0)}</span>
         </div>
       </div>
 
       {showCheckoutButton ? (
-        <Button asChild className="mt-5 w-full" size="lg" disabled={!isClient || !items.length}>
+        <Button asChild className="mt-5 h-auto min-h-11 w-full min-w-0 whitespace-normal py-3 text-center leading-snug" size="lg" disabled={!isClient || !items.length}>
           <Link href={checkoutHref}>
             {checkoutLabel}
             <ArrowRight aria-hidden="true" />

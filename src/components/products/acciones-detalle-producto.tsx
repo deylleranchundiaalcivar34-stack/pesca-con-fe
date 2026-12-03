@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Image from "@/components/shared/imagen-optimizada";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, Copy, Heart, Minus, Plus, ShieldCheck, ShoppingCart, Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +18,8 @@ import { useCartStore } from "@/store/tienda-carrito";
 import { useWishlistStore } from "@/store/tienda-lista-deseos";
 import { formatCurrency } from "@/lib/utilidades";
 import { useWishlistHydrated } from "@/hooks/use-lista-deseos-hidratada";
+import { ProductColorStrip } from "@/components/products/lista-colores-producto";
+import { getProductImageSelectionStyle, getVariantImage } from "@/lib/imagenes-producto";
 import { getDiscountPercentage, getEffectivePrice, hasActiveOffer } from "@/lib/precios-producto";
 import {
   getProductBaseOptionName,
@@ -248,9 +250,9 @@ export function ProductDetailActions({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       <div className="space-y-2">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
           {currentHasOffer ? (
             <div className="mb-0.5 flex items-center gap-2">
@@ -285,11 +287,9 @@ export function ProductDetailActions({
                   {selectedVariant?.attributes.color ?? selectedVariant?.name}
                 </span>
               </p>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <ProductColorStrip selectedKey={selectedVariantId} scrollable={product.categorySlug === "senuelos"}>
                 {product.variants.map((variant) => {
-                  const variantImage =
-                    product.images.find((image) => image.variantId === variant.id) ??
-                    product.images.find((image) => image.url === variant.image);
+                  const variantImage = getVariantImage(product.images, variant);
                   const colorName = variant.attributes.color || variant.name;
                   const selected = variant.id === selectedVariantId;
 
@@ -298,9 +298,8 @@ export function ProductDetailActions({
                       key={variant.id}
                       type="button"
                       onClick={() => selectVariant(variant)}
-                      className={`relative size-12 overflow-hidden rounded-md border-2 bg-white p-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                        selected ? "border-dark-blue" : "border-border hover:border-primary"
-                      }`}
+                      className="relative size-11 shrink-0 overflow-hidden rounded-md border-2 border-border bg-white p-0.5 transition hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:size-12"
+                      style={getProductImageSelectionStyle(selected)}
                       aria-label={`Seleccionar color ${colorName}`}
                       aria-pressed={selected}
                       title={`${colorName}${variant.stock === 0 ? " · Agotado" : ""}`}
@@ -315,7 +314,7 @@ export function ProductDetailActions({
                     </button>
                   );
                 })}
-              </div>
+              </ProductColorStrip>
             </div>
           ) : isCurrican ? (
             <label htmlFor="lure-sale-configuration" className="text-sm font-bold text-dark-blue">
@@ -324,7 +323,7 @@ export function ProductDetailActions({
           ) : optionSelectors.length ? (
             <div className="space-y-4">
               {optionSelectors.map((attribute) => (
-                <fieldset key={attribute.id}>
+                <fieldset key={attribute.id} className="min-w-0">
                   <legend className="text-sm font-bold text-dark-blue">
                     {attribute.label}{attribute.unit ? ` (${attribute.unit})` : ""}
                   </legend>
@@ -339,7 +338,7 @@ export function ProductDetailActions({
                           type="button"
                           disabled={!available}
                           onClick={() => selectVariantAttribute(attribute.key, value)}
-                          className={`min-h-10 rounded-md border px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                          className={`min-h-10 max-w-full rounded-md border px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                             selected
                               ? "border-primary bg-primary text-white"
                               : "border-border bg-white text-dark-blue hover:border-primary"
@@ -355,7 +354,7 @@ export function ProductDetailActions({
               ))}
             </div>
           ) : (
-            <fieldset>
+            <fieldset className="min-w-0">
               <legend className="text-sm font-bold text-dark-blue">Opciones</legend>
               <div className="mt-2 flex flex-wrap gap-2">
                 {product.variants.map((variant) => {
@@ -367,7 +366,7 @@ export function ProductDetailActions({
                       type="button"
                       disabled={variant.stock === 0}
                       onClick={() => selectVariant(variant)}
-                      className={`min-h-10 rounded-md border px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      className={`min-h-10 max-w-full rounded-md border px-3 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                         selected
                           ? "border-primary bg-primary text-white"
                           : "border-border bg-white text-dark-blue hover:border-primary"
@@ -399,7 +398,7 @@ export function ProductDetailActions({
               <SelectTrigger
                 id="lure-sale-configuration"
                 aria-label="Configuración de venta"
-                className="mt-2"
+                className="mt-2 min-w-0 max-w-full"
               >
                 <SelectValue placeholder="Selecciona una opción" />
               </SelectTrigger>
@@ -427,11 +426,11 @@ export function ProductDetailActions({
 
       {selectedSpecs.length ? (
         <div className="space-y-2 border-l-2 border-gold pl-3 text-sm">
-          <dl className="grid gap-x-5 gap-y-0.5 sm:grid-cols-2">
+          <dl className="grid min-w-0 grid-cols-1 gap-x-5 gap-y-1 sm:grid-cols-2">
             {selectedSpecs.map((spec) => (
-              <div key={spec.id} className="flex gap-2">
+              <div key={spec.id} className="flex min-w-0 flex-wrap gap-x-2">
                 <dt className="font-bold text-dark-blue">{spec.label}:</dt>
-                <dd className="text-muted-foreground">{spec.value}</dd>
+                <dd className="min-w-0 text-muted-foreground">{spec.value}</dd>
               </div>
             ))}
           </dl>
@@ -451,7 +450,7 @@ export function ProductDetailActions({
           <p className="text-sm font-bold text-dark-blue">
             Color: <span className="font-medium text-muted-foreground">{colorImages.find((image) => image.id === selectedImageId)?.color ?? colorImages[0]?.color}</span>
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <ProductColorStrip selectedKey={selectedImageId ?? product.images[0]?.id}>
             {colorImages.map((image) => {
               const selectedColor = (selectedImageId ?? product.images[0]?.id) === image.id;
               return (
@@ -459,9 +458,8 @@ export function ProductDetailActions({
                   key={image.id}
                   type="button"
                   onClick={() => onSelectedImageIdChange?.(image.id)}
-                  className={`relative size-12 overflow-hidden rounded-md border-2 bg-white p-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    selectedColor ? "border-dark-blue" : "border-border hover:border-primary"
-                  }`}
+                  className="relative size-11 shrink-0 overflow-hidden rounded-md border-2 border-border bg-white p-0.5 transition hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:size-12"
+                  style={getProductImageSelectionStyle(selectedColor)}
                   aria-label={`Seleccionar color ${image.color}`}
                   aria-pressed={selectedColor}
                   title={image.color}
@@ -470,7 +468,7 @@ export function ProductDetailActions({
                 </button>
               );
             })}
-          </div>
+          </ProductColorStrip>
         </div>
       ) : null}
 
@@ -551,7 +549,7 @@ export function ProductDetailActions({
         </div>
         <Button
           size="lg"
-          className="h-11 w-full"
+          className="min-h-11 w-full min-w-0 whitespace-normal"
           disabled={outOfStock}
           onClick={() => {
             addItem(product, selectedQuantity, selectedVariant);
@@ -577,7 +575,7 @@ export function ProductDetailActions({
           }}
           aria-label={isWishlisted ? "Quitar de lista de deseos" : "Agregar a lista de deseos"}
           aria-pressed={isWishlisted}
-          className={isWishlisted ? "h-10 w-full border-red-200 text-red-500 hover:bg-red-50 hover:text-red-600" : "h-10 w-full"}
+          className={`h-auto min-h-10 w-full min-w-0 whitespace-normal py-2 ${isWishlisted ? "border-red-200 text-red-500 hover:bg-red-50 hover:text-red-600" : ""}`}
         >
           <Heart className={isWishlisted ? "fill-current" : ""} aria-hidden="true" />
           <span>{isWishlisted ? "Quitar de la lista de deseos" : "Añadir a la lista de deseos"}</span>

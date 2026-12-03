@@ -3,10 +3,12 @@
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { deleteCloudinaryImage, uploadProductImage } from "@/lib/cloudinary";
+import { validateColorImageSelection } from "@/lib/imagenes-producto";
 import {
   MAX_PRODUCT_IMAGE_DIMENSION,
   MAX_PRODUCT_IMAGE_BYTES,
   MAX_PRODUCT_IMAGES,
+  validateProductImageCount,
   validateProductImageFiles,
 } from "@/lib/seguridad-imagenes";
 import { requireAdmin } from "@/lib/supabase/admin-auth";
@@ -36,6 +38,7 @@ export type ProductActionState = {
 export type PermanentProductDeleteResult = {
   status: "success" | "warning" | "error";
   message: string;
+  reason?: "deleted" | "confirmation" | "not_found" | "active" | "active_reservation" | "order_history" | "sale_history" | "dependencies" | "configuration" | "unknown";
 };
 
 type PermanentProductDeleteRpcResult = {
@@ -156,6 +159,9 @@ async function resolveFlexibleProductRelations(
     categorySlug = path[0]?.slug ?? categorySlug;
     subcategorySlug = path[1]?.slug ?? subcategorySlug;
     catalogPathSlugs = path.map((node) => node.slug);
+    if (catalogPathSlugs[0] === "senuelos" && path.length === 2 && ["para-rio", "para-mar"].includes(catalogPathSlugs[1])) {
+      throw new ProductFormError("Selecciona Spinning, Casting, Jigging o Trolling como clasificación. Para río y Para mar se asignan automáticamente para la búsqueda.");
+    }
   }
 
   const [brandResult, categoryResult] = await Promise.all([
@@ -217,7 +223,9 @@ async function resolveFlexibleProductRelations(
 
 type PreparedProductImages = {
   files: File[];
-  existingImages: Array<{ id: string; principal: boolean }>;
+  existingImages: Array<{ id: string; principal: boolean; variante_id?: string | null; color?: string | null }>;
+  colors: string[];
+  variantIds: string[];
 };
 
 function getNewImageColors(formData: FormData, imageCount: number) {
@@ -270,13 +278,15 @@ async function prepareProductImages(
   supabase: AdminClient,
   productId: string | null,
   formData: FormData,
+  variants: VariantInput[],
+  singleImagePerColor: boolean,
 ): Promise<PreparedProductImages> {
   const files = formData
     .getAll("images")
     .filter((file): file is File => file instanceof File && file.size > 0);
 
   if (!files.length) {
-    return { files, existingImages: [] };
+    return { files, existingImages: [], colors: [], variantIds: [] };
   }
 
   try {
@@ -287,27 +297,38 @@ async function prepareProductImages(
     );
   }
 
-  if (!productId) {
-    return { files, existingImages: [] };
+  const variantIds = getNewImageVariantIds(formData, files.length);
+  const colors = getNewImageColors(formData, files.length);
+  let existingImages: PreparedProductImages["existingImages"] = [];
+  if (productId) {
+    const result = await supabase.from("producto_imagenes")
+      .select("id, principal, variante_id, color")
+      .eq("producto_id", productId).eq("activo", true);
+    if (result.error) {
+      throw publicServerError("Product image lookup failed", result.error, "No se pudieron validar las imágenes.");
+    }
+    existingImages = result.data ?? [];
   }
 
-  const { data: existingImages, error: existingImagesError } = await supabase
-    .from("producto_imagenes")
-    .select("id, principal")
-    .eq("producto_id", productId)
-    .eq("activo", true);
-
-  if (existingImagesError) {
-    throw publicServerError("Product image lookup failed", existingImagesError, "No se pudieron validar las imágenes.");
+  try {
+    if (singleImagePerColor) {
+      const submitted = new Map(variants.map((variant) => [String(variant.id ?? "").replace(/^new-/, ""), variant]));
+      for (const [index, id] of variantIds.entries()) {
+        const variant = submitted.get(id);
+        if (id && !variant) throw new Error(`El color de la foto ${index + 1} no está en este producto.`);
+        if (variant) colors[index] = String(variant.attributes?.color ?? variant.name ?? "").trim();
+      }
+      validateColorImageSelection(
+        existingImages.map((image) => ({ variantId: image.variante_id ?? undefined, color: image.color ?? undefined })),
+        variantIds.map((variantId, index) => ({ variantId, color: colors[index] })),
+      );
+    }
+    validateProductImageCount(existingImages.length, files.length);
+  } catch (error) {
+    throw new ProductFormError(error instanceof Error ? error.message : "No hay espacio para más imágenes.");
   }
 
-  if ((existingImages?.length ?? 0) + files.length > MAX_PRODUCT_IMAGES) {
-    throw new ProductFormError(
-      `Un producto puede conservar como máximo ${MAX_PRODUCT_IMAGES} imágenes.`,
-    );
-  }
-
-  return { files, existingImages: existingImages ?? [] };
+  return { files, existingImages, colors, variantIds };
 }
 
 // Sube imágenes ya validadas a Cloudinary y registra sus filas en Supabase.
@@ -318,7 +339,7 @@ async function uploadImagesForProduct(
   userId: string,
   preparedImages: PreparedProductImages,
 ) {
-  const { files, existingImages } = preparedImages;
+  const { files, existingImages, colors: imageColors, variantIds: imageVariantIds } = preparedImages;
 
   if (!files.length) {
     return;
@@ -326,8 +347,10 @@ async function uploadImagesForProduct(
 
   const hasImages = existingImages.length > 0;
   const previousMainImageId = existingImages.find((image) => image.principal)?.id;
-  const selectedMainImageIndex = Number(getText(formData, "mainImageIndex"));
+  const mainImageIndexInput = getText(formData, "mainImageIndex");
+  const selectedMainImageIndex = Number(mainImageIndexInput);
   const mainImageIndex =
+    mainImageIndexInput !== "" &&
     Number.isInteger(selectedMainImageIndex) &&
     selectedMainImageIndex >= 0 &&
     selectedMainImageIndex < files.length
@@ -336,8 +359,6 @@ async function uploadImagesForProduct(
         ? -1
         : 0;
   const rows = [];
-  const imageColors = getNewImageColors(formData, files.length);
-  const imageVariantIds = getNewImageVariantIds(formData, files.length);
   const uploadedPublicIds: string[] = [];
 
   try {
@@ -609,6 +630,19 @@ async function saveProductAttributes(
   }
 }
 
+function getRemovedVariantIds(formData: FormData): string[] {
+  let ids: unknown;
+  try {
+    ids = JSON.parse(getText(formData, "removedVariantIds") || "[]");
+  } catch {
+    throw new ProductFormError("Los colores u opciones que quieres quitar no tienen un formato válido.");
+  }
+  if (!Array.isArray(ids) || ids.length > 100) {
+    throw new ProductFormError("Los colores u opciones que quieres quitar no tienen un formato válido.");
+  }
+  return [...new Set(ids.map((id) => requireUuid(String(id), "Opción que quieres quitar")))];
+}
+
 async function saveProductVariants(
   supabase: AdminClient,
   productId: string,
@@ -781,17 +815,9 @@ async function saveProductVariants(
   const storedIdSet = new Set(storedIds);
   const existingRows = normalized.filter((variant) => storedIdSet.has(variant.id));
   const newRows = normalized.filter((variant) => !storedIdSet.has(variant.id));
-  const submittedExistingIds = existingRows.map((variant) => variant.id);
-  const removedIds = storedIds.filter((id) => !submittedExistingIds.includes(id));
-
-  if (removedIds.length) {
-    const { error } = await supabase
-      .from("producto_variantes")
-      .update({ activo: false })
-      .eq("producto_id", productId)
-      .in("id", removedIds);
-    if (error) throw publicServerError("Product variants deactivate failed", error, "No se pudieron actualizar las variantes.");
-  }
+  const submittedIds = new Set(normalized.map((variant) => variant.id));
+  // Una pestaña antigua no debe desactivar colores que nunca llegó a mostrar.
+  const removedIds = getRemovedVariantIds(formData).filter((id) => storedIdSet.has(id) && !submittedIds.has(id));
 
   for (const variant of existingRows) {
     const { id, ...payload } = variant;
@@ -828,6 +854,13 @@ async function saveProductVariants(
       await explainVariantSkuConflict(supabase, error, variants);
       throw publicServerError("Product variants insert failed", error, "No se pudieron crear las variantes.");
     }
+  }
+
+  // Las bajas explícitas se aplican después de guardar las demás opciones.
+  if (removedIds.length) {
+    const { error } = await supabase.from("producto_variantes")
+      .update({ activo: false }).eq("producto_id", productId).in("id", removedIds);
+    if (error) throw publicServerError("Product variants deactivate failed", error, "No se pudieron actualizar las variantes.");
   }
 }
 
@@ -896,6 +929,44 @@ async function validateProductVariantSkus(
   }
 }
 
+type ProductIdentity = { productId: string; sku: string; slug: string };
+
+// Comprueba la identidad del producto antes de guardar cualquier cambio. Al
+// editar, sus propios códigos siguen siendo válidos.
+async function validateProductIdentity(supabase: AdminClient, identity: ProductIdentity) {
+  const [skuResult, slugResult] = await Promise.all([
+    supabase.from("productos").select("id, nombre, sku").eq("sku", identity.sku).maybeSingle(),
+    supabase.from("productos").select("id, nombre, slug").eq("slug", identity.slug).maybeSingle(),
+  ]);
+  if (skuResult.error || slugResult.error) {
+    throw publicServerError("Falló la comprobación de duplicados del producto", skuResult.error ?? slugResult.error, "No se pudo comprobar si el SKU y el enlace del producto están disponibles. Vuelve a intentar.");
+  }
+  if (skuResult.data && skuResult.data.id !== identity.productId) {
+    throw new ProductFormError(`El SKU «${identity.sku}» ya pertenece al producto «${skuResult.data.nombre}». Usa otro SKU o edita el producto existente.`);
+  }
+  if (slugResult.data && slugResult.data.id !== identity.productId) {
+    throw new ProductFormError(`Ya existe el producto «${slugResult.data.nombre}» con el mismo enlace. Revisa ese producto o cambia el nombre del nuevo para generar un enlace diferente.`);
+  }
+}
+
+// Traduce también una duplicidad que aparezca entre la comprobación y el
+// guardado, por ejemplo si dos administradores envían el mismo SKU a la vez.
+async function explainProductIdentityConflict(
+  supabase: AdminClient,
+  error: { code?: string; message?: string },
+  identity: ProductIdentity,
+) {
+  if (error.code !== "23505") return;
+  await validateProductIdentity(supabase, identity);
+  if (error.message?.includes("productos_sku_key")) {
+    throw new ProductFormError(`El SKU «${identity.sku}» ya está usado en otro producto. Usa un SKU diferente y vuelve a guardar.`);
+  }
+  if (error.message?.includes("productos_slug_key")) {
+    throw new ProductFormError("Ya existe un producto con el mismo enlace. Revisa el producto existente o cambia el nombre del nuevo para generar un enlace diferente.");
+  }
+  throw new ProductFormError("Ya existe un producto con esos datos. Revisa el SKU y el nombre antes de volver a guardar.");
+}
+
 // Crea o actualiza un producto completo. Los errores esperados se convierten
 // en estado de formulario en la acción pública que aparece más abajo.
 async function persistProduct(
@@ -921,6 +992,8 @@ async function persistProduct(
     throw new ProductFormError("El slug del producto no es válido.");
   }
 
+  const identity = { productId, sku, slug };
+  await validateProductIdentity(supabase, identity);
   const relations = await resolveFlexibleProductRelations(supabase, formData, productId);
   const baseOptionNameInput = getText(formData, "baseOptionName");
   const baseOptionName = relations.isCurrican
@@ -1012,10 +1085,13 @@ async function persistProduct(
     ? null
     : parseOfferPrice(getText(formData, "offerPrice"), price, "El precio de oferta");
   await validateProductVariantSkus(supabase, submittedVariants);
+  getRemovedVariantIds(formData);
   const preparedImages = await prepareProductImages(
     supabase,
     productId || null,
     formData,
+    submittedVariants as VariantInput[],
+    usesColorVariants && relations.categorySlug === "senuelos",
   );
 
   const payload = {
@@ -1047,6 +1123,7 @@ async function persistProduct(
       .eq("id", productId)
       .select("id")
       .maybeSingle();
+    if (error) await explainProductIdentityConflict(supabase, error, identity);
     if (error || !data) throw publicServerError("Product update failed", error, "No se pudo actualizar el producto.");
     onProductPersisted(data.id);
     await saveProductVariants(supabase, productId, formData, {
@@ -1059,7 +1136,7 @@ async function persistProduct(
     if (!usesColorVariants) {
       await clearProductImageVariantLinks(supabase, productId, userId);
     } else {
-      await saveExistingImageVariants(supabase, productId, formData, userId);
+      await saveExistingImageVariants(supabase, productId, formData, userId, relations.categorySlug === "senuelos");
     }
     await saveProductAttributes(
       supabase,
@@ -1077,6 +1154,7 @@ async function persistProduct(
       .single();
 
     if (error || !data) {
+      if (error) await explainProductIdentityConflict(supabase, error, identity);
       throw publicServerError("Product creation failed", error, "No se pudo crear el producto.");
     }
 
@@ -1158,6 +1236,9 @@ export async function deleteProductPermanently(
 ): Promise<PermanentProductDeleteResult> {
   try {
     const { supabase } = await requireAdmin("catalog.write");
+    if (getText(formData, "confirmation").toLocaleUpperCase("es") !== "ELIMINAR") {
+      return { status: "error", reason: "confirmation", message: "Escribe ELIMINAR para confirmar el borrado definitivo del producto." };
+    }
     const id = requireUuid(getText(formData, "id"), "Producto");
 
     const { data, error } = await supabase.rpc("eliminar_producto_inactivo", {
@@ -1165,11 +1246,23 @@ export async function deleteProductPermanently(
     });
 
     if (error) {
-      throw publicServerError(
-        "Permanent product delete failed",
-        error,
-        "No se pudo eliminar el producto.",
-      );
+      reportServerError("Falló la eliminación definitiva del producto", error);
+      if (["42P01", "42883", "PGRST202", "PGRST205"].includes(error.code)) {
+        return {
+          status: "error", reason: "configuration",
+          message: "No se pudo comprobar si el producto tiene relaciones porque hay un problema en la configuración de la eliminación. El producto se conserva; hay que reparar esa comprobación antes de volver a intentar.",
+        };
+      }
+      if (error.code === "23503") {
+        return {
+          status: "error", reason: "dependencies",
+          message: "El producto está asociado a otros registros y no se puede eliminar. Consérvalo inactivo mientras se revisan esas relaciones.",
+        };
+      }
+      return {
+        status: "error", reason: "unknown",
+        message: "No pudimos confirmar la eliminación. Actualiza el listado para comprobar si el producto sigue allí antes de volver a intentar.",
+      };
     }
 
     const result =
@@ -1178,12 +1271,13 @@ export async function deleteProductPermanently(
         : {};
 
     if (result.status === "not_found") {
-      return { status: "error", message: "El producto ya no existe." };
+      return { status: "error", reason: "not_found", message: "El producto ya no existe. Actualiza el listado de productos." };
     }
 
     if (result.status === "active") {
       return {
         status: "error",
+        reason: "active",
         message: "Desactiva el producto antes de eliminarlo definitivamente.",
       };
     }
@@ -1191,30 +1285,33 @@ export async function deleteProductPermanently(
     if (result.status === "active_reservation") {
       return {
         status: "error",
-        message: "El producto tiene una reserva de stock vigente. Intenta nuevamente cuando finalice.",
+        reason: "active_reservation",
+        message: "No se puede eliminar porque tiene unidades reservadas para una compra en curso. El producto se conserva; vuelve a comprobar cuando termine o se libere la reserva.",
       };
     }
 
     if (result.status === "order_history") {
       return {
         status: "error",
-        message: "No se puede eliminar porque aparece en pedidos. Puedes mantenerlo inactivo.",
+        reason: "order_history",
+        message: "No se puede eliminar porque está asociado a un pedido de un cliente. Se conserva para mantener el historial de compras; puedes dejarlo inactivo para retirarlo de la tienda.",
       };
     }
 
     if (result.status === "sale_history") {
       return {
         status: "error",
-        message: "No se puede eliminar porque aparece en ventas físicas. Puedes mantenerlo inactivo.",
+        reason: "sale_history",
+        message: "No se puede eliminar porque está asociado a una venta del local. Se conserva para mantener el historial de ventas; puedes dejarlo inactivo.",
       };
     }
 
     if (result.status !== "deleted") {
-      throw publicServerError(
-        "Permanent product delete returned an invalid result",
-        result,
-        "No se pudo confirmar la eliminación del producto.",
-      );
+      reportServerError("La eliminación devolvió un resultado no reconocido", result);
+      return {
+        status: "error", reason: "unknown",
+        message: "El sistema no devolvió un resultado que permita confirmar la eliminación. Actualiza el listado para comprobar si el producto sigue allí antes de volver a intentar.",
+      };
     }
 
     const publicIds = Array.isArray(result.cloudinary_public_ids)
@@ -1230,8 +1327,16 @@ export async function deleteProductPermanently(
       (cleanupResult) => cleanupResult.status === "rejected",
     );
 
-    revalidatePublicProducts();
-    revalidatePath("/admin/productos");
+    try {
+      revalidatePublicProducts();
+      revalidatePath("/admin/productos");
+    } catch (cacheError) {
+      reportServerError("El producto se eliminó pero no se pudo actualizar el listado", cacheError);
+      return {
+        status: "warning", reason: "deleted",
+        message: "El producto se eliminó correctamente. Actualiza el listado para ver el resultado.",
+      };
+    }
 
     if (cleanupFailure?.status === "rejected") {
       reportServerError(
@@ -1240,23 +1345,30 @@ export async function deleteProductPermanently(
       );
       return {
         status: "warning",
-        message: "Producto eliminado. Algunas imágenes no pudieron limpiarse de Cloudinary.",
+        reason: "deleted",
+        message: "El producto se eliminó correctamente. Algunas imágenes almacenadas aún requieren limpieza.",
       };
     }
 
-    return { status: "success", message: "Producto eliminado definitivamente." };
+    return {
+      status: "success", reason: "deleted",
+      message: "Producto eliminado correctamente. Se comprobó que no tenía pedidos, ventas ni reservas de stock que impidieran el borrado. También se eliminaron sus variantes, atributos e imágenes asociadas.",
+    };
   } catch (error) {
     if (error instanceof ProductFormError || error instanceof PublicServerError) {
-      return { status: "error", message: error.message };
+      return { status: "error", reason: "unknown", message: error.message };
     }
 
-    const correlationId = reportServerError(
-      "Unexpected permanent product delete failure",
-      error,
-    );
+    reportServerError("Error inesperado al eliminar el producto", error);
+    if (error instanceof Error && ["No autenticado.", "No autorizado.", "Se requiere verificacion en dos pasos."].includes(error.message)) {
+      return {
+        status: "error", reason: "unknown",
+        message: "Tu sesión no tiene autorización para eliminar productos. Inicia sesión con una cuenta administradora y completa la verificación en dos pasos.",
+      };
+    }
     return {
-      status: "error",
-      message: `No se pudo eliminar el producto. Intenta nuevamente. Referencia: ${correlationId}`,
+      status: "error", reason: "unknown",
+      message: "No pudimos completar la comprobación ni confirmar la eliminación. Actualiza el listado antes de volver a intentar.",
     };
   }
 }
@@ -1355,6 +1467,7 @@ async function updateProductImageVariant(
   productId: string,
   imageId: string,
   variantId: string | null,
+  singleImagePerColor = true,
 ) {
   requireUuid(productId, "Producto");
   requireUuid(imageId, "Imagen");
@@ -1379,6 +1492,20 @@ async function updateProductImageVariant(
 
     const attributes = variant.atributos as Record<string, unknown> | null;
     color = String(attributes?.color ?? variant.nombre).trim() || null;
+  }
+
+  if (singleImagePerColor && variantId) {
+    const { data: others, error: otherImagesError } = await supabase.from("producto_imagenes")
+      .select("id, variante_id, color").eq("producto_id", productId).eq("activo", true).neq("id", imageId);
+    if (otherImagesError) throw publicServerError("Product color image lookup failed", otherImagesError, "No se pudo comprobar la foto del color.");
+    try {
+      validateColorImageSelection(
+        (others ?? []).filter((image) => image.id !== imageId).map((image) => ({ variantId: image.variante_id ?? undefined, color: image.color ?? undefined })),
+        [{ variantId, color: color ?? undefined }],
+      );
+    } catch (error) {
+      throw new ProductFormError(error instanceof Error ? error.message : "El color ya tiene una foto.");
+    }
   }
 
   const { data, error } = await supabase
@@ -1409,6 +1536,7 @@ async function saveExistingImageVariants(
   productId: string,
   formData: FormData,
   userId: string,
+  singleImagePerColor: boolean,
 ) {
   const rawAssignments = getText(formData, "existingImageVariants");
   if (!rawAssignments) return;
@@ -1435,7 +1563,7 @@ async function saveExistingImageVariants(
   });
 
   for (const { imageId, variantId } of normalized) {
-    await updateProductImageVariant(supabase, userId, productId, imageId, variantId);
+    await updateProductImageVariant(supabase, userId, productId, imageId, variantId, singleImagePerColor);
   }
 }
 

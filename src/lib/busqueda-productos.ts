@@ -1,3 +1,5 @@
+import { getLureEnvironments, getLureSearchAliases, getLureTechniques } from "@/lib/clasificacion-senuelos";
+
 export interface ProductSearchLinkSuggestion {
   label: string;
   href: string;
@@ -32,6 +34,10 @@ interface SearchSuggestionGroup {
 
 const searchSuggestionGroups: SearchSuggestionGroup[] = [
   {
+    triggers: ["rio", "dulce", "spinning", "casting"],
+    suggestions: [{ label: "Señuelos para río", href: "/productos/senuelos/para-rio" }],
+  },
+  {
     triggers: ["trolling", "troling", "currican", "curricanes"],
     suggestions: [
       { label: "Trolling", href: "/productos?busqueda=Trolling" },
@@ -47,7 +53,7 @@ const searchSuggestionGroups: SearchSuggestionGroup[] = [
       "carnadas",
       "jig",
       "jigging",
-      "minnow",
+      "minnow", "mar", "salada",
     ],
     suggestions: [
       { label: "Señuelos", href: "/productos?busqueda=Se%C3%B1uelos" },
@@ -221,31 +227,41 @@ function getProductAttributeEntries(product: ProductSearchSource) {
 }
 
 export function getProductCatalogPathKeys(product: ProductSearchSource) {
+  let keys: string[];
   if (product.catalogPath.length) {
-    return product.catalogPath.map((_, index) =>
+    keys = product.catalogPath.map((_, index) =>
       product.catalogPath
         .slice(0, index + 1)
         .map((item) => item.slug)
         .join("/"),
     );
+  } else {
+    const categorySlug = product.categorySlug?.trim();
+    const subcategorySlug = product.subcategorySlug?.trim();
+    if (!categorySlug) return [];
+    keys = [categorySlug, ...(subcategorySlug && subcategorySlug !== "general" ? [`${categorySlug}/${subcategorySlug}`] : [])];
   }
-
-  const categorySlug = product.categorySlug?.trim();
-  const subcategorySlug = product.subcategorySlug?.trim();
-  if (!categorySlug) return [];
-
-  return [
-    categorySlug,
-    ...(subcategorySlug && subcategorySlug !== "general"
-      ? [`${categorySlug}/${subcategorySlug}`]
-      : []),
-  ];
+  const groups = getLureEnvironments(product).map((environment) => `senuelos/${environment}`);
+  const techniques = getLureTechniques(product).map((technique) => `senuelos/${technique}`);
+  return [...new Set([
+    ...keys.filter((key) => !["senuelos/para-rio", "senuelos/para-mar"].includes(key)),
+    ...techniques, ...groups,
+  ])];
 }
 
 export function getProductSearchRank(
   query: string,
   product: ProductSearchSource,
 ) {
+  const normalizedQuery = normalizeSearchText(query);
+  const namesAnotherCategory = /\b(canas?|carretes?|combos?|indumentaria|camping|herramientas?|lineas?)\b/.test(normalizedQuery);
+  const requestedEnvironment = namesAnotherCategory ? undefined
+    : /\brio\b|\bagua dulce\b/.test(normalizedQuery) ? "para-rio"
+    : /\bmar\b|\bagua salada\b/.test(normalizedQuery) ? "para-mar"
+    : undefined;
+  if (requestedEnvironment && !getLureEnvironments(product).includes(requestedEnvironment)) {
+    return null;
+  }
   const titleRank = getProductTitleSearchRank(query, product.name);
   if (titleRank !== null) return titleRank;
 
@@ -257,6 +273,7 @@ export function getProductSearchRank(
         product.category,
         product.subcategory,
         ...product.catalogPath.flatMap((item) => [item.name, item.slug]),
+        ...getLureSearchAliases(product),
       ],
     },
     {
@@ -284,6 +301,7 @@ export function getProductSearchRank(
     product.category,
     product.subcategory,
     ...product.catalogPath.map((item) => item.name),
+    ...getLureSearchAliases(product),
     ...getProductAttributeEntries(product).flatMap(([key, value]) => [key, value]),
   ].join(" ");
   const combinedRank = getTextSearchRank(query, combinedStructuredText);

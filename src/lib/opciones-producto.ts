@@ -38,6 +38,14 @@ export function hasColorVariants(
   );
 }
 
+export function hasLureColorSelector(
+  product: Pick<Product, "categorySlug" | "catalogPath" | "variants" | "images">,
+) {
+  return product.categorySlug === "senuelos" && !isCurricanProduct(product) && (
+    hasColorVariants(product) || product.images.some((image) => Boolean(image.color?.trim()))
+  );
+}
+
 export function hasSizeVariants(
   product: Pick<Product, "catalogPath" | "variants">,
 ) {

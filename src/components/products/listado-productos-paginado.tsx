@@ -28,7 +28,7 @@ import {
   type ProductSort,
 } from "@/lib/estado-listado-productos";
 import { getProductPricingSummary } from "@/lib/precios-producto";
-import { normalizeSearchText } from "@/lib/busqueda-productos";
+import { getProductCatalogPathKeys, normalizeSearchText } from "@/lib/busqueda-productos";
 import {
   buildCatalogFilterOptions,
   buildProductAttributeFacets,
@@ -121,13 +121,7 @@ export function PaginatedProductGrid({
   );
   const filteredProducts = useMemo(() => {
     const matches = products.filter((product) => {
-      const productCatalogPaths = product.catalogPath
-        .map((_, index) =>
-          product.catalogPath
-            .slice(0, index + 1)
-            .map((item) => item.slug)
-            .join("/"),
-        );
+      const productCatalogPaths = getProductCatalogPathKeys(product);
       const matchesCatalog =
         !filters.catalogPaths.length ||
         filters.catalogPaths.some((selectedPath) =>
@@ -242,7 +236,7 @@ export function PaginatedProductGrid({
     <div
       className={
         products.length
-          ? "grid gap-8 lg:grid-cols-[minmax(250px,280px)_minmax(0,1fr)]"
+          ? "grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[minmax(250px,280px)_minmax(0,1fr)]"
           : undefined
       }
     >

@@ -287,7 +287,7 @@ function ProductCatalogInner({
   };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[280px_1fr]">
+    <div className="grid min-w-0 grid-cols-1 gap-8 lg:grid-cols-[280px_minmax(0,1fr)]">
       <aside className="hidden lg:block">
         <ProductFilters
           idPrefix="catalogo-desktop"
@@ -346,7 +346,7 @@ function ProductCatalogInner({
             </p>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             <Sheet>
               <SheetTrigger asChild>
                 <Button variant="outline" className="lg:hidden">

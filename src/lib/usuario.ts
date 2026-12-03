@@ -106,12 +106,16 @@ export function getPublicUserSummary(
   user: User,
   profile?: CustomerProfile | null,
 ): PublicUserSummary {
-  const firstName = profile?.firstName || getStringMetadata(user, "first_name");
-  const lastName = profile?.lastName || getStringMetadata(user, "last_name");
+  const providerFullName = getStringMetadata(user, "full_name") || getStringMetadata(user, "name");
+  const nameParts = providerFullName?.split(/\s+/) ?? [];
+  const firstName = profile?.firstName || getStringMetadata(user, "first_name") ||
+    getStringMetadata(user, "given_name") || nameParts[0];
+  const lastName = profile?.lastName || getStringMetadata(user, "last_name") ||
+    getStringMetadata(user, "family_name") || nameParts.slice(1).join(" ") || undefined;
   const metadataFullName = [firstName, lastName].filter(Boolean).join(" ");
   const fullName =
     (profile?.fullName ||
-      getStringMetadata(user, "full_name") ||
+      providerFullName ||
       metadataFullName ||
       user.email);
 
@@ -121,7 +125,22 @@ export function getPublicUserSummary(
     firstName,
     lastName,
     fullName,
+    avatarUrl: getGoogleAvatarUrl(user),
     cedula: profile?.cedula || getStringMetadata(user, "cedula"),
     phone: profile?.phone || getStringMetadata(user, "phone"),
   };
+}
+
+// La foto se conserva en Auth. Solo aceptamos imágenes HTTPS del proveedor.
+function getGoogleAvatarUrl(user: User) {
+  const value = getStringMetadata(user, "avatar_url") || getStringMetadata(user, "picture");
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password &&
+      url.hostname.endsWith(".googleusercontent.com")) return url.toString();
+  } catch {
+    // Un metadato no válido no impide mostrar la cuenta.
+  }
+  return undefined;
 }
