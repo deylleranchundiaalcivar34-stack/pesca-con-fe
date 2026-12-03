@@ -30,6 +30,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 export type ProductActionState = {
   status: "idle" | "error";
   message: string;
+  productId?: string;
 };
 
 export type PermanentProductDeleteResult = {
@@ -799,7 +800,10 @@ async function saveProductVariants(
       .update(payload)
       .eq("id", id)
       .eq("producto_id", productId);
-    if (error) throw publicServerError("Product variant update failed", error, "No se pudo actualizar una variante.");
+    if (error) {
+      await explainVariantSkuConflict(supabase, error, variants);
+      throw publicServerError("Product variant update failed", error, "No se pudo actualizar una variante.");
+    }
   }
 
   if (newRows.length) {
@@ -820,13 +824,84 @@ async function saveProductVariants(
         orden: variant.orden,
       })),
     );
-    if (error) throw publicServerError("Product variants insert failed", error, "No se pudieron crear las variantes.");
+    if (error) {
+      await explainVariantSkuConflict(supabase, error, variants);
+      throw publicServerError("Product variants insert failed", error, "No se pudieron crear las variantes.");
+    }
+  }
+}
+
+// Una colisión concurrente conserva un mensaje comprensible aunque ocurra
+// después de la comprobación inicial, sin mostrar solo una referencia técnica.
+async function explainVariantSkuConflict(
+  supabase: AdminClient,
+  error: { code?: string; message?: string },
+  variants: unknown,
+) {
+  if (error.code === "23505" && error.message?.includes("producto_variantes_sku_unique")) {
+    await validateProductVariantSkus(supabase, variants);
+    throw new ProductFormError("No se pudieron guardar las opciones porque uno de sus SKU ya existe. Usa un SKU diferente para cada color o tamaño y vuelve a guardar.");
+  }
+}
+
+// Un código de color del fabricante puede repetirse entre modelos; el SKU de
+// inventario debe ser único en toda la tienda, incluso en opciones inactivas.
+async function validateProductVariantSkus(
+  supabase: AdminClient,
+  submittedVariants: unknown,
+) {
+  if (!Array.isArray(submittedVariants)) {
+    throw new ProductFormError("Las opciones del producto no tienen un formato válido.");
+  }
+  if (submittedVariants.length > 100) {
+    throw new ProductFormError("Un producto no puede tener más de cien opciones.");
+  }
+
+  const submitted = submittedVariants.map((variant: unknown) => {
+    if (!variant || typeof variant !== "object") {
+      throw new ProductFormError("Una opción del producto no tiene un formato válido.");
+    }
+    const entry = variant as VariantInput;
+    return {
+      id: String(entry.id ?? "").trim().replace(/^new-/, ""),
+      sku: requireTextLength(String(entry.sku ?? "").trim(), "El SKU de una opción", 80),
+    };
+  }).filter((variant) => variant.sku);
+
+  const skus = new Set<string>();
+  for (const variant of submitted) {
+    if (skus.has(variant.sku)) {
+      throw new ProductFormError(`El SKU «${variant.sku}» está repetido entre las opciones de este producto. Usa un SKU diferente para cada color o tamaño.`);
+    }
+    skus.add(variant.sku);
+  }
+  if (!skus.size) return;
+
+  const { data: existing, error } = await supabase
+    .from("producto_variantes")
+    .select("id, producto_id, nombre, sku, producto:productos(nombre)")
+    .in("sku", [...skus]);
+  if (error) {
+    throw publicServerError("Falló la validación de SKU de variantes", error, "No se pudo comprobar si los SKU de las opciones están disponibles.");
+  }
+
+  const conflict = existing?.find((row) =>
+    submitted.some((variant) => variant.sku === row.sku && variant.id !== row.id),
+  );
+  if (conflict) {
+    const relation = conflict.producto;
+    const product = Array.isArray(relation) ? relation[0] : relation;
+    const productName = product?.nombre ? ` del producto «${product.nombre}»` : " de otro registro";
+    throw new ProductFormError(`El SKU «${conflict.sku}» ya está usado en la opción «${conflict.nombre}»${productName}. Usa un SKU único, por ejemplo combinando el modelo y el código del color.`);
   }
 }
 
 // Crea o actualiza un producto completo. Los errores esperados se convierten
 // en estado de formulario en la acción pública que aparece más abajo.
-async function persistProduct(formData: FormData) {
+async function persistProduct(
+  formData: FormData,
+  onProductPersisted: (productId: string) => void,
+) {
   const { supabase, userId } = await requireAdmin("catalog.write");
   const productId = getText(formData, "productId");
   const name = getText(formData, "name");
@@ -936,6 +1011,7 @@ async function persistProduct(formData: FormData) {
   const offerPrice = hasVariants && !usesCurricanPricing
     ? null
     : parseOfferPrice(getText(formData, "offerPrice"), price, "El precio de oferta");
+  await validateProductVariantSkus(supabase, submittedVariants);
   const preparedImages = await prepareProductImages(
     supabase,
     productId || null,
@@ -972,6 +1048,7 @@ async function persistProduct(formData: FormData) {
       .select("id")
       .maybeSingle();
     if (error || !data) throw publicServerError("Product update failed", error, "No se pudo actualizar el producto.");
+    onProductPersisted(data.id);
     await saveProductVariants(supabase, productId, formData, {
       basePrice: price,
       baseOfferPrice: offerPrice,
@@ -981,8 +1058,9 @@ async function persistProduct(formData: FormData) {
     });
     if (!usesColorVariants) {
       await clearProductImageVariantLinks(supabase, productId, userId);
+    } else {
+      await saveExistingImageVariants(supabase, productId, formData, userId);
     }
-    await uploadImagesForProduct(supabase, productId, formData, userId, preparedImages);
     await saveProductAttributes(
       supabase,
       productId,
@@ -990,6 +1068,7 @@ async function persistProduct(formData: FormData) {
       formData,
       usesCurricanPricing || usesCalculatedVariants,
     );
+    await uploadImagesForProduct(supabase, productId, formData, userId, preparedImages);
   } else {
     const { data, error } = await supabase
       .from("productos")
@@ -1001,6 +1080,8 @@ async function persistProduct(formData: FormData) {
       throw publicServerError("Product creation failed", error, "No se pudo crear el producto.");
     }
 
+    onProductPersisted(data.id);
+
     await saveProductVariants(supabase, data.id, formData, {
       basePrice: price,
       baseOfferPrice: offerPrice,
@@ -1011,7 +1092,6 @@ async function persistProduct(formData: FormData) {
     if (!usesColorVariants) {
       await clearProductImageVariantLinks(supabase, data.id, userId);
     }
-    await uploadImagesForProduct(supabase, data.id, formData, userId, preparedImages);
     await saveProductAttributes(
       supabase,
       data.id,
@@ -1019,6 +1099,7 @@ async function persistProduct(formData: FormData) {
       formData,
       usesCurricanPricing || usesCalculatedVariants,
     );
+    await uploadImagesForProduct(supabase, data.id, formData, userId, preparedImages);
   }
 
   revalidatePublicProducts();
@@ -1031,17 +1112,21 @@ export async function saveProduct(
   _previousState: ProductActionState,
   formData: FormData,
 ): Promise<ProductActionState> {
+  let persistedProductId = getText(formData, "productId") || undefined;
   try {
-    await persistProduct(formData);
+    await persistProduct(formData, (productId) => {
+      persistedProductId = productId;
+    });
   } catch (error) {
     if (error instanceof ProductFormError || error instanceof PublicServerError) {
-      return { status: "error", message: error.message };
+      return { status: "error", message: error.message, productId: persistedProductId };
     }
 
     const correlationId = reportServerError("Unexpected product save failure", error);
     return {
       status: "error",
       message: `No se pudo guardar el producto. Intenta nuevamente. Referencia: ${correlationId}`,
+      productId: persistedProductId,
     };
   }
 
@@ -1263,13 +1348,14 @@ export async function setProductImageColor(productId: string, imageId: string, c
   revalidatePath(`/admin/productos/${productId}/editar`);
 }
 
-// Relaciona una imagen existente con la variante de color del mismo producto.
-export async function setProductImageVariant(
+// Valida siempre la pertenencia de la imagen y del color al mismo producto.
+async function updateProductImageVariant(
+  supabase: AdminClient,
+  userId: string,
   productId: string,
   imageId: string,
   variantId: string | null,
 ) {
-  const { supabase, userId } = await requireAdmin("catalog.write");
   requireUuid(productId, "Producto");
   requireUuid(imageId, "Imagen");
 
@@ -1315,7 +1401,52 @@ export async function setProductImageVariant(
       "No se pudo relacionar la imagen con el color.",
     );
   }
+}
 
+// Los colores nuevos se guardan antes de vincular las imágenes existentes.
+async function saveExistingImageVariants(
+  supabase: AdminClient,
+  productId: string,
+  formData: FormData,
+  userId: string,
+) {
+  const rawAssignments = getText(formData, "existingImageVariants");
+  if (!rawAssignments) return;
+
+  let assignments: unknown;
+  try {
+    assignments = JSON.parse(rawAssignments);
+  } catch {
+    throw new ProductFormError("Las relaciones entre imágenes y colores no tienen un formato válido.");
+  }
+  if (!Array.isArray(assignments) || assignments.length > MAX_PRODUCT_IMAGES) {
+    throw new ProductFormError("Las relaciones entre imágenes y colores no tienen un formato válido.");
+  }
+
+  const normalized = assignments.map((assignment: unknown) => {
+    if (!assignment || typeof assignment !== "object") {
+      throw new ProductFormError("La relación de una imagen con su color no es válida.");
+    }
+    const entry = assignment as Record<string, unknown>;
+    const imageId = requireUuid(String(entry.imageId ?? ""), "Imagen");
+    const variantId = String(entry.variantId ?? "").trim();
+    if (variantId) requireUuid(variantId, "Color");
+    return { imageId, variantId: variantId || null };
+  });
+
+  for (const { imageId, variantId } of normalized) {
+    await updateProductImageVariant(supabase, userId, productId, imageId, variantId);
+  }
+}
+
+// Mantiene disponible la acción individual para imágenes de colores ya guardados.
+export async function setProductImageVariant(
+  productId: string,
+  imageId: string,
+  variantId: string | null,
+) {
+  const { supabase, userId } = await requireAdmin("catalog.write");
+  await updateProductImageVariant(supabase, userId, productId, imageId, variantId);
   revalidatePublicProducts();
   revalidatePath(`/admin/productos/${productId}/editar`);
 }

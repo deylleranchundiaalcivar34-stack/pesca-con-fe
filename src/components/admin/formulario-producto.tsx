@@ -10,7 +10,6 @@ import { toast } from "sonner";
 import {
   deleteProductImage,
   saveProduct,
-  setProductImageVariant,
   setMainImage,
   type ProductActionState,
 } from "@/app/admin/productos/acciones";
@@ -202,6 +201,7 @@ export function ProductForm({
   const [mainSelectedImageId, setMainSelectedImageId] = useState<string | null>(null);
   const [pendingExistingImageId, setPendingExistingImageId] = useState<string | null>(null);
   const [productVariants, setProductVariants] = useState<ProductVariant[]>(variants);
+  const [existingImageVariants, setExistingImageVariants] = useState<Record<string, string>>({});
   const [variantMode, setVariantMode] = useState<ProductVariantMode>(initialVariantMode);
   const hasProductVariants = productVariants.length > 0;
   const [attributeValues, setAttributeValues] = useState<Record<string, string>>(
@@ -278,6 +278,9 @@ export function ProductForm({
   );
   const hasUnsavedChanges =
     isDirty ||
+    Boolean(product?.images.some((image) =>
+      (existingImageVariants[image.id] ?? image.variantId ?? "") !== (image.variantId ?? ""),
+    )) ||
     JSON.stringify(selectedCatalogPathIds) !== initialCatalogPathKey ||
     JSON.stringify(productVariants) !== initialVariantsKey ||
     variantMode !== initialVariantMode ||
@@ -472,23 +475,11 @@ export function ProductForm({
     }
   };
 
-  const saveExistingImageVariant = async (imageId: string, variantId: string) => {
-    if (!product) return;
-
-    setPendingExistingImageId(imageId);
-    try {
-      await setProductImageVariant(
-        product.id,
-        imageId,
-        variantId === "__none" ? null : variantId,
-      );
-      router.refresh();
-      toast.success("Imagen relacionada con el color.");
-    } catch {
-      toast.error("No pudimos relacionar la imagen con el color.");
-    } finally {
-      setPendingExistingImageId(null);
-    }
+  const saveExistingImageVariant = (imageId: string, variantId: string) => {
+    setExistingImageVariants((current) => ({
+      ...current,
+      [imageId]: variantId === "__none" ? "" : variantId,
+    }));
   };
 
   const changeVariantMode = (nextMode: ProductVariantMode) => {
@@ -545,7 +536,7 @@ export function ProductForm({
       }}
       className="grid w-full max-w-full min-w-0 grid-cols-1 gap-6 overflow-x-hidden xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]"
     >
-      <input type="hidden" name="productId" value={product?.id ?? ""} />
+      <input type="hidden" name="productId" value={product?.id ?? actionState.productId ?? ""} />
       <input type="hidden" name="slug" value={product?.slug ?? slugify(name)} />
       <input type="hidden" name="brand" value={brand} />
       <input type="hidden" name="categorySlug" value={categorySlug} />
@@ -568,6 +559,14 @@ export function ProductForm({
       <input type="hidden" name="attributes" value={serializedAttributes} />
       <input type="hidden" name="newImageColors" value={JSON.stringify(selectedImagePreviews.map((image) => image.color))} />
       <input type="hidden" name="newImageVariantIds" value={JSON.stringify(selectedImagePreviews.map((image) => image.variantId))} />
+      <input type="hidden" name="existingImageVariants" value={JSON.stringify(
+        (product?.images ?? []).flatMap((image) => {
+          const variantId = existingImageVariants[image.id];
+          return variantId !== undefined && variantId !== (image.variantId ?? "")
+            ? [{ imageId: image.id, variantId }]
+            : [];
+        }),
+      )} />
 
       {actionState.status === "error" ? (
         <div
@@ -580,8 +579,15 @@ export function ProductForm({
           <div className="flex items-start gap-3">
             <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
             <div>
-              <p className="font-semibold">No se guardaron los cambios</p>
+              <p className="font-semibold">
+                {actionState.productId && !product
+                  ? "El producto se creó, pero falta completar el guardado"
+                  : "No se completó el guardado"}
+              </p>
               <p className="mt-1 leading-6">{actionState.message}</p>
+              {actionState.productId && !product ? (
+                <p className="mt-2">Corrige el error y vuelve a guardar. Se completará este mismo producto sin crear otro.</p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -1223,7 +1229,9 @@ export function ProductForm({
                             usesCalculatedVariants && variant.isActive
                           }
                           placeholder={
-                            usesSizeVariants ? "Ejemplo: FAL-NAR-09" : undefined
+                            usesColorVariants
+                              ? "Ejemplo: TOTO42S-ACC3008"
+                              : usesSizeVariants ? "Ejemplo: FAL-NAR-09" : undefined
                           }
                           onChange={(event) =>
                             setProductVariants((current) =>
@@ -1233,6 +1241,11 @@ export function ProductForm({
                             )
                           }
                         />
+                        {usesColorVariants ? (
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            El código del color puede repetirse entre modelos. Este SKU debe ser único en toda la tienda; combina el modelo con el código del color.
+                          </p>
+                        ) : null}
                       </Field>
                       <Field id={`variant-price-${index}`} label="Precio">
                         <Input
@@ -1433,7 +1446,7 @@ export function ProductForm({
                 }
               />
             </div>
-            <ProductSubmitButton mode={mode} />
+            <ProductSubmitButton mode={actionState.productId ? "edit" : mode} />
           </CardContent>
         </Card>
 
@@ -1639,10 +1652,10 @@ export function ProductForm({
                       {usesColorVariants ? (
                         <Field id={`existing-image-color-${image.id}`} label="Color al que pertenece" className="mt-3">
                           <Select
-                            value={image.variantId ?? "__none"}
+                            value={(existingImageVariants[image.id] ?? image.variantId) || "__none"}
                             disabled={pendingExistingImageId !== null}
                             onValueChange={(variantId) =>
-                              void saveExistingImageVariant(image.id, variantId)
+                              saveExistingImageVariant(image.id, variantId)
                             }
                           >
                             <SelectTrigger id={`existing-image-color-${image.id}`}>
@@ -1657,6 +1670,9 @@ export function ProductForm({
                               ))}
                             </SelectContent>
                           </Select>
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            La relación con el color se aplicará al guardar los cambios.
+                          </p>
                         </Field>
                       ) : null}
                     </div>
