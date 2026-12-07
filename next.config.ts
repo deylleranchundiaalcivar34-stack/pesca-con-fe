@@ -47,6 +47,11 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/productos/lineas-y-aparejos/leaders/:path*",
+        destination: "/productos/lineas-y-aparejos/fluorocarbono/:path*",
+        permanent: true,
+      },
+      {
         source: "/admin/ventas-fisicas/:path*",
         destination: "/admin",
         permanent: true,

@@ -97,6 +97,10 @@ html body[data-scroll-locked] {
   padding-right: 0 !important;
 }
 
+html:has(dialog[data-product-image-viewer][open]) {
+  overflow: hidden;
+}
+
 /* Select oculta su barra nativa para favorecer botones de auto-scroll. En este
    proyecto se mantiene el desplazamiento normal y una barra discreta visible. */
 [data-pesca-select-viewport] {

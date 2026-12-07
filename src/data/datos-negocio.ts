@@ -115,7 +115,7 @@ export const categories: ProductCategory[] = [
     subcategories: [
       { name: "Braid", slug: "braid" },
       { name: "Monofilamento", slug: "monofilamento" },
-      { name: "Leaders", slug: "leaders" },
+      { name: "Fluorocarbono", slug: "fluorocarbono" },
       { name: "Anzuelos", slug: "anzuelos" },
       { name: "Plomos", slug: "plomos" },
       { name: "Destorcedores / Giradores", slug: "destorcedores-giradores" },

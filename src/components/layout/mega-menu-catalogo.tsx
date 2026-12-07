@@ -41,7 +41,7 @@ const fishingSections: FixedMenuSection[] = [
   { label: "Líneas y Aparejos", href: "/productos/lineas-y-aparejos", items: [
     { label: "Braid", href: "/productos/lineas-y-aparejos/braid" },
     { label: "Monofilamento", href: "/productos/lineas-y-aparejos/monofilamento" },
-    { label: "Leaders", href: "/productos/lineas-y-aparejos/leaders" },
+    { label: "Fluorocarbono", href: "/productos/lineas-y-aparejos/fluorocarbono" },
     { label: "Anzuelos", href: "/productos/lineas-y-aparejos/anzuelos" },
     { label: "Plomos", href: "/productos/lineas-y-aparejos/plomos" },
     { label: "Destorcedores / Giradores", href: "/productos/lineas-y-aparejos/destorcedores-giradores" },

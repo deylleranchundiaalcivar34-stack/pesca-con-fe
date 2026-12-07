@@ -44,6 +44,7 @@ import {
 } from "@/lib/opciones-producto";
 import { cn, formatCurrency, slugify } from "@/lib/utilidades";
 import { getProductFormCatalog } from "@/lib/estructura-catalogo";
+import { HOME_PRODUCT_LIMIT } from "@/lib/productos-portada";
 
 const initialProductActionState: ProductActionState = {
   status: "idle",
@@ -1930,7 +1931,7 @@ export function ProductForm({
               <div>
                 <Label htmlFor="isFeatured">Producto destacado</Label>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Aparece en la pagina de inicio.
+                  Tiene prioridad en los {HOME_PRODUCT_LIMIT} espacios de la página de inicio.
                 </p>
               </div>
               <Switch

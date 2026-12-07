@@ -308,7 +308,7 @@ export function AdminProductTable({
                               {product.sku}
                               <span className="min-[70rem]:hidden"> · {product.brand} · {product.category}</span>
                             </span>
-                            {product.isFeatured ? <Badge variant="premium" className="shrink-0 py-0 leading-[0.875rem] whitespace-nowrap lg:[@media(min-height:800px)]:py-0.5 lg:[@media(min-height:800px)]:leading-4">En inicio</Badge> : null}
+                            {product.isFeatured ? <Badge variant="premium" className="shrink-0 py-0 leading-[0.875rem] whitespace-nowrap lg:[@media(min-height:800px)]:py-0.5 lg:[@media(min-height:800px)]:leading-4">Destacado</Badge> : null}
                           </div>
                         </div>
                       </div>
@@ -397,7 +397,7 @@ export function AdminProductTable({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="line-clamp-2 font-semibold text-dark-blue">{product.name}</p>
-                      {product.isFeatured ? <Badge variant="premium">En inicio</Badge> : null}
+                      {product.isFeatured ? <Badge variant="premium">Destacado</Badge> : null}
                     </div>
                     <p className="mt-0.5 text-xs wrap-anywhere text-muted-foreground">{product.sku}</p>
                     <p className="mt-0.5 text-sm text-muted-foreground">{product.brand}</p>

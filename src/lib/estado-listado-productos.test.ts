@@ -66,6 +66,12 @@ describe("estado del listado de productos en la URL", () => {
     expect(next.get("orden")).toBe("name-desc");
   });
 
+  it("conserva un filtro anterior de Leaders como Fluorocarbono", () => {
+    const params = new URLSearchParams("catalogo=lineas-y-aparejos%2Fleaders&catalogo=lineas-y-aparejos%2Ffluorocarbono");
+    const state = readProductListingUrlState(params, { maximumPrice: 50, defaultSort: "name-asc", allowRelevance: false });
+    expect(state.catalogPaths).toEqual(["lineas-y-aparejos/fluorocarbono"]);
+  });
+
   it("descarta relevancia fuera de una búsqueda", () => {
     expect(getProductSort("relevance", "name-asc", false)).toBe("name-asc");
     expect(getProductSort("desconocido", "name-asc", true)).toBe("name-asc");

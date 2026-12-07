@@ -6,9 +6,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPublicClient } from "@/lib/supabase/publico";
 import { createClient } from "@/lib/supabase/server";
 import { readAllRows, readRowsByIds } from "@/lib/supabase/consultas-paginadas";
-import { productBelongsToCatalogLanding } from "@/lib/productos-por-clasificacion";
-import { normalizeCatalogCategories, normalizeCatalogNavigation, normalizeProductCatalogPath, normalizeRodCatalogText } from "@/lib/estructura-catalogo";
+import { getCatalogClassificationRename, normalizeCatalogCategories, normalizeCatalogNavigation, normalizeProductCatalogPath } from "@/lib/estructura-catalogo";
 import { getProductImagesForView } from "@/lib/imagenes-producto";
+import { HOME_PRODUCT_LIMIT } from "@/lib/productos-portada";
 import { bankAccounts as fallbackBankAccounts, businessConfig as fallbackBusinessConfig, categories as fallbackCategories } from "@/data/datos-negocio";
 import type { BankAccount, BusinessConfig } from "@/types/negocio";
 import type { AdminOrderDetails, AdminOrderSummary, Order, OrderItem } from "@/types/pedido";
@@ -125,6 +125,7 @@ const placeholderImage = "/images/products/product-placeholder.png";
 // Mantiene el catalogo agil y limita a cinco minutos los datos obsoletos si Supabase
 // cambia fuera del panel administrador, donde las etiquetas se invalidan al instante.
 const publicDataRevalidateSeconds = 60 * 5;
+const catalogClassificationCacheVersion = "catalog-classifications-v2";
 
 // Normaliza numeros que pueden llegar como string desde Supabase.
 function toNumber(value: number | string | null | undefined) {
@@ -293,6 +294,7 @@ function mapProduct(
     alt: row.imagen_alt ?? row.nombre,
   };
   const catalogPath = normalizeProductCatalogPath(buildCatalogPath(row));
+  const renamedSubcategory = getCatalogClassificationRename(row.categoria_slug, row.subcategoria_slug ?? undefined);
   const isJiggingRod = catalogPath[0]?.slug === "canas" && catalogPath[1]?.slug === "jigging";
 
   return {
@@ -314,8 +316,8 @@ function mapProduct(
         : undefined,
     category: row.categoria,
     categorySlug: row.categoria_slug,
-    subcategory: isJiggingRod ? "Jigging" : row.subcategoria ?? "General",
-    subcategorySlug: isJiggingRod ? "jigging" : row.subcategoria_slug ?? "general",
+    subcategory: isJiggingRod ? "Jigging" : renamedSubcategory?.name ?? row.subcategoria ?? "General",
+    subcategorySlug: isJiggingRod ? "jigging" : renamedSubcategory?.slug ?? row.subcategoria_slug ?? "general",
     catalogNodeId: row.catalogo_nodo_id ?? undefined,
     catalogPath,
     price: toNumber(row.precio),
@@ -503,59 +505,57 @@ const getCachedProducts = unstable_cache(
 
     return mapPublicProductsWithMedia(supabase, data as DbProduct[]);
   },
-  ["public-products"],
+  ["public-products", catalogClassificationCacheVersion],
   {
     tags: ["products"],
     revalidate: publicDataRevalidateSeconds,
   },
 );
 
-// Carga solamente candidatos para el inicio: productos destacados o con oferta.
+// Limita la consulta a los espacios de la portada antes de cargar fotos y variantes.
 const getCachedHomeProducts = unstable_cache(
   async () => {
     const supabase = createPublicClient();
-    const [{ data: baseOffers }, { data: featured }, { data: variantOffers }] =
-      await Promise.all([
-        supabase
-          .from("productos_publicos")
-          .select("*")
-          .not("precio_oferta", "is", null)
-          .limit(50),
-        supabase
-          .from("productos_publicos")
-          .select("*")
-          .eq("destacado", true)
-          .limit(16),
-        supabase
-          .from("producto_variantes")
-          .select("producto_id")
-          .eq("activo", true)
-          .not("precio_oferta", "is", null)
-          .limit(100),
-      ]);
+    const { data, error } = await supabase
+      .from("productos")
+      .select("id")
+      .eq("activo", true)
+      .order("destacado", { ascending: false })
+      .order("creado_en", { ascending: false, nullsFirst: false })
+      .order("id")
+      .limit(HOME_PRODUCT_LIMIT);
 
-    const variantOfferIds = Array.from(
-      new Set((variantOffers ?? []).map((row) => row.producto_id as string)),
-    );
-    const { data: productsWithVariantOffers } = variantOfferIds.length
-      ? await supabase
-          .from("productos_publicos")
-          .select("*")
-          .in("id", variantOfferIds)
-      : { data: [] };
-    const rowsById = new Map<string, DbProduct>();
-
-    for (const row of [
-      ...(baseOffers ?? []),
-      ...(productsWithVariantOffers ?? []),
-      ...(featured ?? []),
-    ] as DbProduct[]) {
-      rowsById.set(row.id, row);
+    if (error?.code === "42703") {
+      // Mantiene la portada disponible mientras la base tiene el esquema anterior.
+      const legacy = await supabase
+        .from("productos_publicos")
+        .select("*")
+        .order("destacado", { ascending: false })
+        .order("nombre")
+        .order("id")
+        .limit(HOME_PRODUCT_LIMIT);
+      if (legacy.error) throw new Error(legacy.error.message);
+      return mapPublicProductsWithMedia(supabase, legacy.data as DbProduct[]);
     }
+    if (error) throw new Error(error.message);
+    if (!data.length) return [];
 
-    return mapPublicProductsWithMedia(supabase, Array.from(rowsById.values()));
+    const ids = data.map(({ id }) => id as string);
+    const { data: rows, error: rowsError } = await supabase
+      .from("productos_publicos")
+      .select("*")
+      .in("id", ids)
+      .returns<DbProduct[]>();
+    if (rowsError) throw new Error(rowsError.message);
+
+    const rowsById = new Map(rows.map((row) => [row.id, row]));
+    const orderedRows = ids.flatMap((id) => {
+      const row = rowsById.get(id);
+      return row ? [row] : [];
+    });
+    return mapPublicProductsWithMedia(supabase, orderedRows);
   },
-  ["public-home-products"],
+  ["public-home-products-v2", catalogClassificationCacheVersion],
   {
     tags: ["products"],
     revalidate: publicDataRevalidateSeconds,
@@ -576,7 +576,7 @@ const getCachedProductsByIds = unstable_cache(
 
     return mapPublicProductsWithMedia(supabase, data as DbProduct[]);
   },
-  ["public-products-by-ids"],
+  ["public-products-by-ids", catalogClassificationCacheVersion],
   {
     tags: ["products"],
     revalidate: publicDataRevalidateSeconds,
@@ -598,7 +598,7 @@ const getCachedRelatedCandidates = unstable_cache(
 
     return mapPublicProductsWithMedia(supabase, data as DbProduct[]);
   },
-  ["public-related-products"],
+  ["public-related-products", catalogClassificationCacheVersion],
   {
     tags: ["products"],
     revalidate: publicDataRevalidateSeconds,
@@ -626,7 +626,7 @@ const getCachedProductBySlug = unstable_cache(
 
     return mapProduct(row, imagesByProduct.get(row.id), variants);
   },
-  ["public-product-by-slug"],
+  ["public-product-by-slug", catalogClassificationCacheVersion],
   {
     tags: ["products"],
     revalidate: publicDataRevalidateSeconds,
@@ -690,7 +690,7 @@ const getCachedCategories = unstable_cache(
         })),
     })));
   },
-  ["public-categories"],
+  ["public-categories", catalogClassificationCacheVersion],
   {
     tags: ["categories"],
     revalidate: publicDataRevalidateSeconds,
@@ -736,7 +736,7 @@ const getCachedCatalogNavigation = unstable_cache(
 
     return normalizeCatalogNavigation(buildCatalogTree(data as DbCatalogNode[]));
   },
-  ["public-catalog-navigation"],
+  ["public-catalog-navigation", catalogClassificationCacheVersion],
   {
     tags: ["categories", "catalog"],
     revalidate: publicDataRevalidateSeconds,
@@ -789,9 +789,9 @@ export async function getProducts() {
   return getCachedProducts();
 }
 
-// Devuelve solamente los candidatos necesarios para las vitrinas del inicio.
+// Devuelve los destacados y completa los espacios de portada con las altas recientes.
 export async function getHomeProducts() {
-  return getCachedHomeProducts();
+  return getCachedHomeProducts().catch(() => []);
 }
 
 // Recupera una seleccion concreta, utilizada por la lista de deseos del navegador.
@@ -896,9 +896,7 @@ export async function getCategories(): Promise<ProductCategory[]> {
 }
 
 // Carga el arbol de navegacion comercial del catalogo.
-export async function getCatalogNavigation(): Promise<CatalogNode[]> {
-  return getCachedCatalogNavigation();
-}
+export const getCatalogNavigation = cache(getCachedCatalogNavigation);
 
 async function readCatalogAttributes(): Promise<CatalogAttribute[]> {
   const supabase = createPublicClient();
@@ -953,25 +951,21 @@ export async function getAdminProductAttributes(productId: string): Promise<Reco
   );
 }
 
-// Resuelve una landing por su ruta jerarquica y agrega productos de todo el subarbol.
+// Resuelve la cabecera sin esperar la consulta de productos.
 const readCatalogLanding = cache(async (...slugs: string[]): Promise<CatalogLanding | null> => {
   if (!slugs.length || slugs.some((slug) => !slug.trim())) {
     return null;
   }
 
-  const [catalogNodes, products] = await Promise.all([
-    getCachedCatalogNavigation(),
-    getCachedProducts(),
-  ]);
-  const resolved = findCatalogNodeByPath(catalogNodes, slugs);
+  const resolved = findCatalogNodeByPath(await getCatalogNavigation(), slugs);
 
   if (!resolved) {
     return null;
   }
 
   const contentRow = await getCachedCatalogLandingContent(resolved.node.id);
-  const isRenamedRod = slugs[0] === "canas" && slugs[1] === "jigging" && contentRow?.slug === "popping";
-  const normalizeText = (value: string) => isRenamedRod ? normalizeRodCatalogText(value) : value;
+  const rename = slugs.length === 2 ? getCatalogClassificationRename(slugs[0], contentRow?.slug) : undefined;
+  const normalizeText = (value: string) => rename ? value.replace(rename.text, rename.name) : value;
   const shortDescription =
     normalizeText(contentRow?.descripcion_corta?.trim() || resolved.node.description);
   const title = normalizeText(contentRow?.titulo_landing?.trim() || resolved.node.name);
@@ -980,9 +974,6 @@ const readCatalogLanding = cache(async (...slugs: string[]): Promise<CatalogLand
     node: resolved.node,
     breadcrumbs: resolved.breadcrumbs,
     children: resolved.node.children,
-    products: products.filter((product) =>
-      productBelongsToCatalogLanding(product, resolved.breadcrumbs),
-    ),
     content: {
       title,
       shortDescription,

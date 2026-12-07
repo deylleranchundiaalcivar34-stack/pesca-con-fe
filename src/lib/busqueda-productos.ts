@@ -78,8 +78,6 @@ const searchSuggestionGroups: SearchSuggestionGroup[] = [
       "braid",
       "trenzado",
       "monofilamento",
-      "leader",
-      "leaders",
     ],
     suggestions: [
       {
@@ -87,6 +85,10 @@ const searchSuggestionGroups: SearchSuggestionGroup[] = [
         href: "/productos?busqueda=L%C3%ADneas%20y%20aparejos",
       },
     ],
+  },
+  {
+    triggers: ["fluorocarbono", "leader", "leaders"],
+    suggestions: [{ label: "Fluorocarbono", href: "/productos/lineas-y-aparejos/fluorocarbono" }],
   },
   {
     triggers: ["combo", "combos", "kit", "kits", "set"],

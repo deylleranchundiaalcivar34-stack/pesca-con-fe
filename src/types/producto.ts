@@ -44,12 +44,11 @@ export interface CatalogPathItem {
   level: string;
 }
 
-// Datos resueltos para renderizar una landing de un nodo y todo su subarbol.
+// Cabecera y navegación de una clasificación del catálogo.
 export interface CatalogLanding {
   node: CatalogNode;
   breadcrumbs: CatalogPathItem[];
   children: CatalogNode[];
-  products: Product[];
   content: CatalogLandingContent;
 }
 

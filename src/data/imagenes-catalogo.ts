@@ -144,9 +144,9 @@ const catalogBanners: Record<string, CatalogBanner> = {
     src: "/images/catalogo/banner_nuevo_linea.webp",
     alt: "Banner de Lineas Monofilamento",
   },
-  "lineas-y-aparejos/leaders": {
+  "lineas-y-aparejos/fluorocarbono": {
     src: "/images/catalogo/banner_nuevo_linea.webp",
-    alt: "Banner de Leaders",
+    alt: "Banner de Fluorocarbono",
   },
   "lineas-y-aparejos/anzuelos": {
     src: "/images/catalogo/banner_nuevo_linea.webp",

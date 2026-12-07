@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Image from "@/components/shared/imagen-optimizada";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
+import { Suspense } from "react";
 import { ChevronRight } from "lucide-react";
 import { PublicShell } from "@/components/layout/contenedor-publico";
 import { PaginatedProductGrid } from "@/components/products/listado-productos-paginado";
+import { ProductListingLoading } from "@/components/products/carga-listado-productos";
 import { SectionHeading } from "@/components/shared/encabezado-seccion";
 import { getCatalogBanner } from "@/data/imagenes-catalogo";
 import {
@@ -12,8 +14,11 @@ import {
   getCatalogLanding,
   getCatalogNavigation,
   getProductBySlug,
+  getProducts,
 } from "@/lib/supabase/data";
+import { productBelongsToCatalogLanding } from "@/lib/productos-por-clasificacion";
 import { SITE_URL } from "@/lib/constantes";
+import type { CatalogPathItem } from "@/types/producto";
 
 interface CatalogLandingPageProps {
   params: Promise<{ slug: string[] }>;
@@ -49,17 +54,35 @@ export async function generateMetadata({
   };
 }
 
+async function ClassificationResults({ breadcrumbs }: { breadcrumbs: CatalogPathItem[] }) {
+  const [catalogProducts, attributes, catalogNodes] = await Promise.all([
+    getProducts(),
+    getCatalogAttributes(),
+    getCatalogNavigation(),
+  ]);
+  const products = catalogProducts.filter((product) => productBelongsToCatalogLanding(product, breadcrumbs));
+  const count = products.length;
+
+  return (
+    <>
+      <SectionHeading
+        title="Productos disponibles"
+        description={count === 1 ? "1 producto en esta sección del catálogo." : `${count} productos en esta sección del catálogo.`}
+      />
+      <div className="mt-8">
+        <PaginatedProductGrid products={products} attributes={attributes} catalogNodes={catalogNodes} />
+      </div>
+    </>
+  );
+}
+
 // Landing del catálogo: contenido principal y clasificaciones en una sola cabecera.
 export default async function CatalogLandingPage({ params }: CatalogLandingPageProps) {
   const { slug } = await params;
   if (slug[0] === "canas" && slug[1] === "popping") {
     permanentRedirect(`/productos/${["canas", "jigging", ...slug.slice(2)].join("/")}`);
   }
-  const [landing, catalogAttributes, catalogNodes] = await Promise.all([
-    getCatalogLanding(slug),
-    getCatalogAttributes(),
-    getCatalogNavigation(),
-  ]);
+  const landing = await getCatalogLanding(slug);
 
   if (!landing) {
     if (slug.length === 1) {
@@ -105,7 +128,7 @@ export default async function CatalogLandingPage({ params }: CatalogLandingPageP
                     {item.name}
                   </span>
                 ) : (
-                  <Link href={href} className="truncate font-medium hover:text-primary">
+                  <Link href={href} prefetch className="truncate font-medium hover:text-primary">
                     {item.name}
                   </Link>
                 )}
@@ -168,17 +191,9 @@ export default async function CatalogLandingPage({ params }: CatalogLandingPageP
 
       <section id="productos-disponibles" className="scroll-mt-20 bg-secondary py-14 sm:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <SectionHeading
-            title="Productos disponibles"
-            description={`${landing.products.length} producto${landing.products.length === 1 ? "" : "s"} asociado${landing.products.length === 1 ? "" : "s"} a esta seccion del catalogo.`}
-          />
-          <div className="mt-8">
-            <PaginatedProductGrid
-              products={landing.products}
-              attributes={catalogAttributes}
-              catalogNodes={catalogNodes}
-            />
-          </div>
+          <Suspense fallback={<ProductListingLoading />}>
+            <ClassificationResults breadcrumbs={landing.breadcrumbs} />
+          </Suspense>
         </div>
       </section>
     </PublicShell>

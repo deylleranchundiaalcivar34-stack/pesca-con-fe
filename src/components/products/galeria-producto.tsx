@@ -10,7 +10,7 @@ import {
 } from "react";
 import Image from "@/components/shared/imagen-optimizada";
 import { getImageProps } from "next/image";
-import { ChevronLeft, ChevronRight, ImageOff, LoaderCircle } from "lucide-react";
+import { ChevronLeft, ChevronRight, ImageOff, LoaderCircle, ZoomIn } from "lucide-react";
 import { ProductImageLightbox } from "@/components/products/visor-imagen-producto";
 import { preventProtectedImageAction } from "@/components/products/marca-agua-imagen-producto";
 import type { Product, ProductImage } from "@/types/producto";
@@ -46,8 +46,10 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
     [product.images, product.name],
   );
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
-  const [canEnlargeImage, setCanEnlargeImage] = useState(false);
+  const [lightboxPreviews, setLightboxPreviews] = useState<ReadonlyMap<string, string> | null>(null);
+  const isLightboxOpen = lightboxPreviews !== null;
+  const previews = useRef(new Map<string, string>());
+  const zoomButton = useRef<HTMLButtonElement>(null);
   const [isFocusedWithin, setIsFocusedWithin] = useState(false);
   const [isPageVisible, setIsPageVisible] = useState(true);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
@@ -71,7 +73,7 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
 
   useEffect(() => {
     // La foto visible tiene prioridad. Solo después se preparan las dos vecinas.
-    if (loadedImageId !== selected.id || images.length < 2) return;
+    if (isLightboxOpen || loadedImageId !== selected.id || images.length < 2) return;
     const connection = (navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
     }).connection;
@@ -98,7 +100,7 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
       preload.onerror = () => prefetchedImages.current.delete(photo.url);
       preload.src = props.src;
     }
-  }, [activeIndex, galleryImageSizes, images, loadedImageId, selected.id]);
+  }, [activeIndex, galleryImageSizes, images, isLightboxOpen, loadedImageId, selected.id]);
 
   const clearAutoAdvance = useCallback(() => {
     if (autoAdvanceTimerRef.current === null) return;
@@ -191,22 +193,6 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
   }, [selected.id, prefersReducedMotion]);
 
   useEffect(() => {
-    const desktopPointer = window.matchMedia(
-      "(min-width: 768px) and (hover: hover) and (pointer: fine)",
-    );
-    const updateEnlargementAvailability = () => {
-      setCanEnlargeImage(desktopPointer.matches);
-      if (!desktopPointer.matches) setIsLightboxOpen(false);
-    };
-
-    updateEnlargementAvailability();
-    desktopPointer.addEventListener("change", updateEnlargementAvailability);
-    return () => {
-      desktopPointer.removeEventListener("change", updateEnlargementAvailability);
-    };
-  }, []);
-
-  useEffect(() => {
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
     const updateMotionPreference = () => {
       setPrefersReducedMotion(motionPreference.matches);
@@ -247,8 +233,8 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
   return (
     <div
       data-auto-advance={canAutoAdvance ? "enabled" : "disabled"}
-      onPointerMove={scheduleAutoAdvance}
-      onPointerDown={scheduleAutoAdvance}
+      onPointerMove={isLightboxOpen ? undefined : scheduleAutoAdvance}
+      onPointerDown={isLightboxOpen ? undefined : scheduleAutoAdvance}
       onContextMenu={preventProtectedImageAction}
       onDragStart={preventProtectedImageAction}
       onFocusCapture={() => setIsFocusedWithin(true)}
@@ -283,6 +269,9 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
                     fill
                     draggable={false}
                     sizes="(min-width: 640px) 64px, 56px"
+                    onLoad={({ currentTarget }) => {
+                      if (!previews.current.has(image.id)) previews.current.set(image.id, currentTarget.currentSrc);
+                    }}
                     className="object-contain p-2"
                   />
                 </button>
@@ -307,13 +296,14 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
             fill
             draggable={false}
             loading="eager"
-            fetchPriority="high"
+            fetchPriority={isLightboxOpen ? "low" : "high"}
             decoding="async"
             sizes={galleryImageSizes}
             onLoad={(event) => {
               setLoadedImageId(selected.id);
               setImageErrorId(null);
               const image = event.currentTarget;
+              previews.current.set(selected.id, image.currentSrc);
               if (!prefersReducedMotion && typeof image.animate === "function") {
                 image.animate(
                   [{ opacity: 0.85, transform: "translateX(12px)" }, { opacity: 1, transform: "translateX(0)" }],
@@ -340,13 +330,17 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
               Cargando foto…
             </span>
           ) : null}
-          {canEnlargeImage && imageErrorId !== selected.id ? (
+          {imageErrorId !== selected.id ? (
             <button
+              ref={zoomButton}
               type="button"
-              onClick={() => setIsLightboxOpen(true)}
-              className="absolute inset-0 z-10 hidden cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary md:block"
+              onClick={() => setLightboxPreviews(new Map(previews.current))}
+              className="absolute right-3 top-3 z-10 grid size-10 cursor-zoom-in place-items-center rounded-full border border-border bg-white/95 text-dark-blue shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary md:pointer-fine:inset-0 md:pointer-fine:size-full md:pointer-fine:rounded-none md:pointer-fine:border-0 md:pointer-fine:bg-transparent md:pointer-fine:shadow-none"
               aria-label={`Ampliar imagen: ${selected.alt}`}
-            />
+              aria-haspopup="dialog"
+            >
+              <ZoomIn className="size-5 md:pointer-fine:hidden" aria-hidden="true" />
+            </button>
           ) : null}
 
           {images.length > 1 ? (
@@ -372,12 +366,14 @@ export function ProductGallery({ product, selectedImageId, onSelectedImageIdChan
         </div>
       </div>
 
-      {isLightboxOpen ? (
+      {lightboxPreviews ? (
         <ProductImageLightbox
           images={images}
+          previewSources={lightboxPreviews}
           selectedIndex={activeIndex}
           onSelectedIndexChange={selectImage}
-          onClose={() => setIsLightboxOpen(false)}
+          onClose={() => setLightboxPreviews(null)}
+          onRestoreFocus={() => zoomButton.current?.focus({ preventScroll: true })}
         />
       ) : null}
     </div>

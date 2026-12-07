@@ -135,6 +135,7 @@ export default async function ProductDetailPage({
                     .slice(0, index + 1)
                     .map((pathItem) => pathItem.slug)
                     .join("/")}`}
+                  prefetch
                   className="truncate hover:text-primary"
                 >
                   {item.name}

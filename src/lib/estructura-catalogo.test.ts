@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getProductFormCatalog, normalizeCatalogNavigation, normalizeProductCatalogPath } from "./estructura-catalogo";
+import { getProductFormCatalog, normalizeCatalogCategories, normalizeCatalogNavigation, normalizeProductCatalogPath } from "./estructura-catalogo";
 import type { CatalogNode } from "@/types/producto";
 
 function nodo(slug: string, children: CatalogNode[] = []): CatalogNode {
@@ -22,5 +22,22 @@ describe("estructura del catálogo para registrar productos", () => {
     expect(editor.children.find((node) => node.slug === "trolling")?.children[0]).toMatchObject({ id: "id-curricanes", parentId: "id-trolling" });
     expect(editor.children.find((node) => node.slug === "jigging")?.children[0].children[0].slug).toBe("slow-jig");
     expect(original[0].children[1].children[0].parentId).toBeNull();
+  });
+
+  it("muestra Fluorocarbono en Líneas y Aparejos y conserva el vínculo de los productos", () => {
+    const leaders = { ...nodo("leaders"), description: "Nuestros Leaders", landingTitle: "Leaders de pesca" };
+    const root = nodo("lineas-y-aparejos", [leaders]);
+    const normalized = getProductFormCatalog([root, nodo("otras", [leaders])]);
+    expect(normalized[0].children[0]).toMatchObject({
+      id: "id-leaders", slug: "fluorocarbono", name: "Fluorocarbono",
+      description: "Nuestros Fluorocarbono", landingTitle: "Fluorocarbono de pesca",
+    });
+    expect(normalized[1].children[0].slug).toBe("leaders");
+    expect(normalizeProductCatalogPath([root, leaders])[1]).toMatchObject({
+      id: "id-leaders", slug: "fluorocarbono",
+    });
+    expect(normalizeCatalogCategories([{
+      name: "Líneas y Aparejos", slug: root.slug, description: "", image: "", subcategories: [leaders],
+    }])[0].subcategories[0].name).toBe("Fluorocarbono");
   });
 });

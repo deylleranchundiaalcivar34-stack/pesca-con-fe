@@ -1,5 +1,6 @@
 import type { Product } from "@/types/producto";
 import { getProductPricingSummary } from "@/lib/precios-producto";
+import { normalizeCatalogPathKey } from "@/lib/estructura-catalogo";
 
 export type ProductSort =
   | "relevance"
@@ -80,7 +81,7 @@ export function readProductListingUrlState(
     ]);
   });
 
-  const catalogPaths = uniqueValues(searchParams.getAll("catalogo"));
+  const catalogPaths = uniqueValues(searchParams.getAll("catalogo").map(normalizeCatalogPathKey));
 
   return {
     catalogPaths: catalogPaths.length

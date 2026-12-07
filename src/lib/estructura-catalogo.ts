@@ -1,35 +1,51 @@
 import type { CatalogNode, CatalogPathItem, ProductCategory } from "@/types/producto";
 
-export function normalizeRodCatalogText(text: string) {
-  return text.replace(/popping/gi, "Jigging");
+const classificationRenames = [
+  { root: "canas", previous: "popping", slug: "jigging", name: "Jigging", text: /popping/gi },
+  { root: "lineas-y-aparejos", previous: "leaders", slug: "fluorocarbono", name: "Fluorocarbono", text: /\bleaders\b/gi },
+];
+
+export function getCatalogClassificationRename(root: string, previous?: string) {
+  return classificationRenames.find((rename) => rename.root === root && rename.previous === previous);
+}
+
+export function normalizeCatalogPathKey(key: string) {
+  const [root, classification, ...rest] = key.split("/");
+  const rename = getCatalogClassificationRename(root, classification);
+  return rename ? [root, rename.slug, ...rest].join("/") : key;
 }
 
 export function normalizeProductCatalogPath(path: CatalogPathItem[]) {
-  return path[0]?.slug !== "canas" ? path : path.map((node, index) => index === 1 && node.slug === "popping"
-    ? { ...node, name: "Jigging", slug: "jigging" } : node);
+  const rename = getCatalogClassificationRename(path[0]?.slug, path[1]?.slug);
+  return rename ? path.map((node, index) => index === 1 ? { ...node, name: rename.name, slug: rename.slug } : node) : path;
 }
 
-// Conserva el identificador guardado para que los productos sigan relacionados
-// al sustituir la clasificación de cañas Popping por Jigging.
+// Conserva los identificadores guardados de las clasificaciones renombradas.
 export function normalizeCatalogNavigation(nodes: CatalogNode[]): CatalogNode[] {
-  return nodes.map((root) => root.slug !== "canas" ? root : {
+  return nodes.map((root) => ({
     ...root,
-    children: root.children.map((node) => node.slug !== "popping" ? node : {
-      ...node, slug: "jigging", name: "Jigging",
-      description: normalizeRodCatalogText(node.description),
-      landingTitle: normalizeRodCatalogText(node.landingTitle ?? ""),
-      shortDescription: normalizeRodCatalogText(node.shortDescription ?? ""),
-      imageAlt: normalizeRodCatalogText(node.imageAlt ?? ""),
+    children: root.children.map((node) => {
+      const rename = getCatalogClassificationRename(root.slug, node.slug);
+      if (!rename) return node;
+      return {
+        ...node, slug: rename.slug, name: rename.name,
+        description: node.description.replace(rename.text, rename.name),
+        landingTitle: node.landingTitle?.replace(rename.text, rename.name),
+        shortDescription: node.shortDescription?.replace(rename.text, rename.name),
+        imageAlt: node.imageAlt?.replace(rename.text, rename.name),
+      };
     }),
-  });
+  }));
 }
 
 export function normalizeCatalogCategories(categories: ProductCategory[]): ProductCategory[] {
-  return categories.map((category) => category.slug !== "canas" ? category : {
+  return categories.map((category) => ({
     ...category,
-    subcategories: category.subcategories.map((node) => node.slug === "popping"
-      ? { ...node, slug: "jigging", name: "Jigging" } : node),
-  });
+    subcategories: category.subcategories.map((node) => {
+      const rename = getCatalogClassificationRename(category.slug, node.slug);
+      return rename ? { ...node, slug: rename.slug, name: rename.name } : node;
+    }),
+  }));
 }
 
 export function getProductFormCatalog(nodes: CatalogNode[]): CatalogNode[] {
